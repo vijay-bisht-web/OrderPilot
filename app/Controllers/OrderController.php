@@ -22,25 +22,16 @@ class OrderController
             $items[$order['id']] = $statement->fetchAll();
         }
 
-        // Show the clicked order's invoice, or the newest one
-        $selected = $orders[0] ?? null;
-
-        foreach ($orders as $order) {
-            if ($order['id'] === (int) ($_GET['invoice'] ?? 0)) {
-                $selected = $order;
-            }
-        }
-
         $company = require __DIR__ . '/../../config/company.php';
 
-        $this->render('orders', compact('orders', 'items', 'selected', 'company'));
+        $this->render('orders', compact('orders', 'items', 'company'));
     }
 
     public function create(string $error = ''): void
     {
         $db = getConnection();
 
-        $customers = $db->query('SELECT id, name, phone FROM customers ORDER BY name')->fetchAll();
+        $customers = $db->query('SELECT * FROM customers ORDER BY name')->fetchAll();
         $variants  = $db->query(
             'SELECT v.*, p.name AS product_name
              FROM product_variants v
@@ -49,7 +40,9 @@ class OrderController
              ORDER BY p.name, v.sku'
         )->fetchAll();
 
-        $this->render('order_new', compact('customers', 'variants', 'error'));
+        $company = require __DIR__ . '/../../config/company.php';
+
+        $this->render('order_new', compact('customers', 'variants', 'error', 'company'));
     }
 
     public function store(): void

@@ -1,5 +1,5 @@
 <?php
-// Builds the price breakdown, used by both the popup and the invoice
+// Builds the price breakdown, used by both the popup and the PDF invoice
 $breakdown = function (array $order) use ($items) {
     ?>
     <table class="table table-sm">
@@ -20,26 +20,18 @@ $breakdown = function (array $order) use ($items) {
 };
 ?>
 
-<style>
-@media print {
-    body * { visibility: hidden; }
-    #invoice, #invoice * { visibility: visible; }
-    #invoice { position: absolute; top: 0; left: 0; width: 100%; }
-}
-</style>
-
 <div class="d-flex justify-content-between mb-4">
     <h1 class="h4">Orders</h1>
     <a href="/orders/new" class="btn btn-primary">New order</a>
 </div>
 
 <div class="row g-3">
-    <div class="col-xl-7">
+    <div class="col-12">
         <table class="table table-bordered bg-white">
-            <tr><th>Order</th><th>Customer</th><th>Total</th><th>Status</th><th>Date</th></tr>
+            <tr><th>Order</th><th>Customer</th><th>Total</th><th>Status</th><th>Date</th><th>Invoice</th></tr>
             <?php foreach ($orders as $order): ?>
                 <tr>
-                    <td><a href="/orders?invoice=<?= $order['id'] ?>"><?= e($order['order_number']) ?></a></td>
+                    <td><?= e($order['order_number']) ?></td>
                     <td><?= e($order['customer_name']) ?></td>
                     <td>
                         <button class="btn btn-link p-0" data-bs-toggle="modal" data-bs-target="#price<?= $order['id'] ?>">
@@ -48,41 +40,11 @@ $breakdown = function (array $order) use ($items) {
                     </td>
                     <td><?= e($order['status']) ?></td>
                     <td><?= e($order['created_at']) ?></td>
+                    <td><button class="btn btn-sm btn-outline-primary" onclick="downloadInvoice(<?= $order['id'] ?>, '<?= e($order['order_number']) ?>')">PDF</button></td>
                 </tr>
             <?php endforeach; ?>
         </table>
     </div>
-
-    <?php if ($selected): ?>
-        <div class="col-xl-5">
-            <div class="card card-body" id="invoice">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <?php if (file_exists(__DIR__ . '/../../public/assets/images/logo.png')): ?>
-                        <img src="/assets/images/logo.png" alt="Logo" style="max-height: 60px;">
-                    <?php endif; ?>
-                    <div>
-                        <div class="h5 mb-0"><?= e($company['name']) ?></div>
-                        <small><?= e($company['address']) ?><br><?= e($company['phone']) ?></small>
-                    </div>
-                </div>
-                <hr class="mt-0">
-                <p class="mb-2">
-                    <strong>Invoice: <?= e($selected['order_number']) ?></strong><br>
-                    Date: <?= date('d M Y', strtotime($selected['created_at'])) ?><br>
-                    Payment: <?= $selected['payment_method'] === 'cod' ? 'COD' : 'Prepaid' ?>
-                </p>
-                <p>
-                    <strong>Bill to:</strong><br>
-                    <?= e($selected['shipping_name']) ?><br>
-                    <?= e($selected['shipping_phone']) ?><br>
-                    <?= e($selected['shipping_address']) ?><br>
-                    <?= e($selected['shipping_city']) ?>, <?= e($selected['shipping_state']) ?> - <?= e($selected['shipping_pincode']) ?>
-                </p>
-                <?php $breakdown($selected); ?>
-                <button class="btn btn-outline-primary d-print-none" onclick="window.print()">Print / Save PDF</button>
-            </div>
-        </div>
-    <?php endif; ?>
 </div>
 
 <?php foreach ($orders as $order): ?>
@@ -99,4 +61,34 @@ $breakdown = function (array $order) use ($items) {
     </div>
 <?php endforeach; ?>
 
+<!-- Invoices used for PDF download. Kept off-screen, not display:none, because hidden elements make blank PDFs. -->
+<div style="position: fixed; left: -10000px; top: 0; width: 760px;" aria-hidden="true">
+    <?php foreach ($orders as $order): ?>
+        <div id="invoice<?= $order['id'] ?>" class="p-4 bg-white">
+            <img src="/assets/images/logo.png" alt="" style="max-height: 60px;">
+            <h2 class="h5 mb-0"><?= e($company['name']) ?></h2>
+            <p><?= e($company['address']) ?><br><?= e($company['phone']) ?></p>
+            <hr>
+            <p><strong>Invoice: <?= e($order['order_number']) ?></strong><br>
+               Date: <?= date('d M Y', strtotime($order['created_at'])) ?><br>
+               Payment: <?= $order['payment_method'] === 'cod' ? 'COD' : 'Prepaid' ?></p>
+            <p><strong>Bill to:</strong><br>
+               <?= e($order['shipping_name']) ?><br>
+               <?= e($order['shipping_phone']) ?><br>
+               <?= e($order['shipping_address']) ?><br>
+               <?= e($order['shipping_city']) ?>, <?= e($order['shipping_state']) ?> - <?= e($order['shipping_pincode']) ?></p>
+            <?php $breakdown($order); ?>
+        </div>
+    <?php endforeach; ?>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.14.0/dist/html2pdf.bundle.min.js"></script>
+<script>
+function downloadInvoice(id, number) {
+    html2pdf()
+        .set({ margin: 10, filename: number + '.pdf', html2canvas: { scale: 2 } })
+        .from(document.getElementById('invoice' + id))
+        .save();
+}
+</script>
