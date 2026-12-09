@@ -26,10 +26,9 @@ $breakdown = function (array $order) use ($items, $company) {
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="h4 mb-0">Orders</h1>
-    <div class="d-flex gap-2">
-        <a href="/import" class="btn btn-outline-primary">Bulk import</a>
-        <a href="/orders/export" class="btn btn-outline-success">Export CSV</a>
-        <a href="/orders/new" class="btn btn-primary">New order</a>
+    <div class="d-flex gap-2 align-items-center">
+        <?php $bulkType = 'orders'; require __DIR__ . '/partials/bulk_tools.php'; ?>
+        <a href="/orders/new" class="btn btn-primary btn-sm">New order</a>
     </div>
 </div>
 
@@ -104,7 +103,6 @@ $breakdown = function (array $order) use ($items, $company) {
     <?php endforeach; ?>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.14.0/dist/html2pdf.bundle.min.js"></script>
 <script>
 function downloadInvoice(id, number) {

@@ -89,11 +89,6 @@ $router->post('/orders', function () {
 });
 
 // Bulk import
-$router->get('/import', function () {
-    requireLogin();
-    (new ImportController())->index();
-});
-
 $router->get('/import/template', function () {
     requireLogin();
     (new ImportController())->template();

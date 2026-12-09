@@ -24,14 +24,6 @@ class ImportController
         ],
     ];
 
-    public function index(): void
-    {
-        $errors = $_SESSION['import_errors'] ?? [];
-        unset($_SESSION['import_errors']);
-
-        $this->render('import', ['errors' => $errors, 'templates' => self::TEMPLATES]);
-    }
-
     public function template(): void
     {
         $type = $_GET['type'] ?? '';
@@ -55,6 +47,9 @@ class ImportController
             exit('Unknown import type');
         }
 
+        // Go back to the page the upload came from (products, customers or orders)
+        $backTo = '/' . $type;
+
         $required = match ($type) {
             'products'  => ['product_name', 'sku', 'price', 'stock'],
             'customers' => ['name', 'phone'],
@@ -65,7 +60,7 @@ class ImportController
 
         if ($problem !== '') {
             flash('danger', $problem);
-            header('Location: /import');
+            header('Location: ' . $backTo);
             exit;
         }
 
@@ -94,7 +89,7 @@ class ImportController
             flash('success', $message);
         }
 
-        header('Location: /import');
+        header('Location: ' . $backTo);
         exit;
     }
 
@@ -287,14 +282,4 @@ class ImportController
         return substr(preg_replace('/\D/', '', $phone), -10);
     }
 
-    private function render(string $view, array $data): void
-    {
-        extract($data);
-
-        ob_start();
-        require __DIR__ . '/../Views/' . $view . '.php';
-        $content = ob_get_clean();
-
-        require __DIR__ . '/../Views/layouts/main.php';
-    }
 }
