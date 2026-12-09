@@ -21,9 +21,9 @@
             </select>
 
             <label class="form-label">Products</label>
-            <?php for ($row = 0; $row < 3; $row++): ?>
+            <div id="items">
                 <div class="row g-2 mb-2 item-row">
-                    <div class="col-9">
+                    <div class="col-8">
                         <select name="variant_id[]" class="form-select">
                             <option value="">Select product</option>
                             <?php foreach ($variants as $v): ?>
@@ -35,8 +35,10 @@
                         </select>
                     </div>
                     <div class="col-3"><input type="number" name="quantity[]" class="form-control" min="1" value="1"></div>
+                    <div class="col-1"><button type="button" class="btn btn-outline-danger w-100 remove-row" title="Remove">&times;</button></div>
                 </div>
-            <?php endfor; ?>
+            </div>
+            <button type="button" id="addRow" class="btn btn-outline-primary btn-sm align-self-start">+ Add product</button>
 
             <label class="form-label mt-3">Payment</label>
             <select name="method" class="form-select mb-3">
@@ -109,6 +111,25 @@ function preview() {
     addLine('Discount', '- ' + money(discount));
     addLine('Final amount', money(subtotal + shipping - discount));
 }
+
+const items = document.getElementById('items');
+
+// "+ Add product": copy the first row and reset it
+document.getElementById('addRow').addEventListener('click', () => {
+    const row = items.firstElementChild.cloneNode(true);
+    row.querySelector('select').value = '';
+    row.querySelector('input').value = 1;
+    items.appendChild(row);
+    preview();
+});
+
+// "x": remove a row, but always keep at least one
+items.addEventListener('click', event => {
+    if (event.target.closest('.remove-row') && items.children.length > 1) {
+        event.target.closest('.item-row').remove();
+        preview();
+    }
+});
 
 form.addEventListener('input', preview);
 preview();
