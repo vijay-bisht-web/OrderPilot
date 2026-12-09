@@ -27,7 +27,7 @@
                         <select name="variant_id[]" class="form-select">
                             <option value="">Select product</option>
                             <?php foreach ($variants as $v): ?>
-                                <option value="<?= $v['id'] ?>" data-price="<?= $v['price'] ?>"
+                                <option value="<?= $v['id'] ?>" data-price="<?= $v['price'] ?>" data-gst="<?= $v['gst_percent'] ?>"
                                     data-name="<?= e($v['product_name'] . ' (' . $v['sku'] . ')') ?>">
                                     <?= e($v['product_name'] . ' | ' . $v['sku'] . ' | ' . $v['size']) ?> | ₹<?= $v['price'] ?> (stock <?= $v['stock'] ?>)
                                 </option>
@@ -73,6 +73,7 @@
 
 <script>
 const form = document.getElementById('orderForm');
+const includeGst = <?= $company['prices_include_gst'] ? 'true' : 'false' ?>;
 const money = n => '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function preview() {
@@ -91,6 +92,7 @@ function preview() {
         form.customer_id.selectedOptions[0].dataset.bill || 'Select a customer';
 
     let subtotal = 0;
+    let gst = 0;
 
     form.querySelectorAll('.item-row').forEach(row => {
         const option = row.querySelector('select').selectedOptions[0];
@@ -99,6 +101,9 @@ function preview() {
         if (option.value) {
             const amount = Number(option.dataset.price) * quantity;
             subtotal += amount;
+
+            const rate = Number(option.dataset.gst);
+            gst += includeGst ? amount * rate / (100 + rate) : amount * rate / 100;
             addLine(option.dataset.name + ' x ' + quantity, money(amount));
         }
     });
@@ -106,10 +111,16 @@ function preview() {
     const shipping = Number(form.shipping_charge.value);
     const discount = Number(form.discount.value);
 
+    // GST is charged on the price after discount
+    gst = subtotal > 0 ? gst * Math.max(0, subtotal - discount) / subtotal : 0;
+
     addLine('Subtotal', money(subtotal));
     addLine('Shipping', '+ ' + money(shipping));
     addLine('Discount', '- ' + money(discount));
-    addLine('Final amount', money(subtotal + shipping - discount));
+    if (gst > 0) {
+        addLine(includeGst ? 'GST (included)' : 'GST', (includeGst ? '' : '+ ') + money(gst));
+    }
+    addLine('Final amount', money(subtotal + shipping - discount + (includeGst ? 0 : gst)));
 }
 
 const items = document.getElementById('items');

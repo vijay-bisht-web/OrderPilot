@@ -1,4 +1,10 @@
-<h1 class="h4 mb-4">Products</h1>
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h4 mb-0">Products</h1>
+    <div class="d-flex gap-2">
+        <a href="/import" class="btn btn-outline-primary btn-sm">Bulk import</a>
+        <a href="/products/export" class="btn btn-outline-success btn-sm">Export CSV</a>
+    </div>
+</div>
 
 <?php if ($error !== ''): ?>
     <div class="alert alert-danger"><?= e($error) ?></div>

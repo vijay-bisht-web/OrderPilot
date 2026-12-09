@@ -25,9 +25,15 @@
     <li class="nav-item"><a class="nav-link <?= str_starts_with($path, '/orders') ? 'active' : '' ?>" href="/orders">Orders</a></li>
     <li class="nav-item"><a class="nav-link <?= str_starts_with($path, '/products') ? 'active' : ''?>" href="/products">Products</a></li>
     <li class="nav-item"><a class="nav-link <?= str_starts_with($path, '/customers') ? 'active' : '' ?>" href="/customers">Customers</a></li>
+    <li class="nav-item"><a class="nav-link <?= str_starts_with($path, '/import') ? 'active' : '' ?>" href="/import">Import / Export</a></li>
 </ul>
             </aside>
-            <main class="col-md-10 p-4"><?= $content ?></main>
+            <main class="col-md-10 p-4">
+                <?php foreach (takeFlash() as $message): ?>
+                    <div class="alert alert-<?= e($message['type']) ?>"><?= e($message['message']) ?></div>
+                <?php endforeach; ?>
+                <?= $content ?>
+            </main>
         </div>
     </div>
 </body>

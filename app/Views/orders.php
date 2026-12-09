@@ -1,6 +1,6 @@
 <?php
 // Builds the price breakdown, used by both the popup and the PDF invoice
-$breakdown = function (array $order) use ($items) {
+$breakdown = function (array $order) use ($items, $company) {
     ?>
     <table class="table table-sm">
         <tr><th>Product</th><th class="text-end">Qty x Price</th><th class="text-end">Amount</th></tr>
@@ -14,15 +14,23 @@ $breakdown = function (array $order) use ($items) {
         <tr><td colspan="2">Subtotal</td><td class="text-end">₹<?= number_format($order['subtotal'], 2) ?></td></tr>
         <tr><td colspan="2">Shipping</td><td class="text-end">+ ₹<?= number_format($order['shipping_charge'], 2) ?></td></tr>
         <tr><td colspan="2">Discount</td><td class="text-end">- ₹<?= number_format($order['discount'], 2) ?></td></tr>
+        <?php if ($order['gst_amount'] > 0): ?>
+            <tr><td colspan="2">GST <?= $company['prices_include_gst'] ? '(included in the amount)' : '' ?></td>
+                <td class="text-end"><?= $company['prices_include_gst'] ? '' : '+ ' ?>₹<?= number_format($order['gst_amount'], 2) ?></td></tr>
+        <?php endif; ?>
         <tr class="fw-bold"><td colspan="2">Final amount</td><td class="text-end">₹<?= number_format($order['total'], 2) ?></td></tr>
     </table>
     <?php
 };
 ?>
 
-<div class="d-flex justify-content-between mb-4">
-    <h1 class="h4">Orders</h1>
-    <a href="/orders/new" class="btn btn-primary">New order</a>
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h4 mb-0">Orders</h1>
+    <div class="d-flex gap-2">
+        <a href="/import" class="btn btn-outline-primary">Bulk import</a>
+        <a href="/orders/export" class="btn btn-outline-success">Export CSV</a>
+        <a href="/orders/new" class="btn btn-primary">New order</a>
+    </div>
 </div>
 
 <div class="row g-3">
@@ -38,7 +46,21 @@ $breakdown = function (array $order) use ($items) {
                             ₹<?= number_format($order['total'], 2) ?>
                         </button>
                     </td>
-                    <td><?= e($order['status']) ?></td>
+                    <td>
+                        <?php if (in_array($order['status'], ['cancelled', 'returned'], true)): ?>
+                            <span class="badge text-bg-secondary"><?= e($order['status']) ?></span>
+                        <?php else: ?>
+                            <form method="post" action="/orders/status" class="m-0">
+                                <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                                <input type="hidden" name="order_id" value="<?= $order['id'] ?>">
+                                <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
+                                    <?php foreach ($statuses as $status): ?>
+                                        <option value="<?= $status ?>" <?= $status === $order['status'] ? 'selected' : '' ?>><?= $status ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </form>
+                        <?php endif; ?>
+                    </td>
                     <td><?= e($order['created_at']) ?></td>
                     <td><button class="btn btn-sm btn-outline-primary" onclick="downloadInvoice(<?= $order['id'] ?>, '<?= e($order['order_number']) ?>')">PDF</button></td>
                 </tr>

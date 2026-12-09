@@ -71,17 +71,23 @@ class ProductController
         $colour    = trim($_POST['colour'] ?? '');
         $price     = filter_var($_POST['price'] ?? '', FILTER_VALIDATE_FLOAT);
         $stock     = filter_var($_POST['stock'] ?? '', FILTER_VALIDATE_INT);
+        $gst       = filter_var($_POST['gst_percent'] ?? '0', FILTER_VALIDATE_FLOAT);
 
         if ($sku === '' || $price === false || $price < 0 || $stock === false || $stock < 0) {
             $this->variants($productId, 'Enter a SKU, a valid price and stock.');
             return;
         }
 
+        if ($gst === false || $gst < 0 || $gst > 100) {
+            $this->variants($productId, 'GST % must be between 0 and 100.');
+            return;
+        }
+
         try {
             getConnection()->prepare(
-                'INSERT INTO product_variants (product_id, sku, size, colour, price, stock)
-                 VALUES (?, ?, ?, ?, ?, ?)'
-            )->execute([$productId, $sku, $size, $colour, $price, $stock]);
+                'INSERT INTO product_variants (product_id, sku, size, colour, price, gst_percent, stock)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$productId, $sku, $size, $colour, $price, $gst, $stock]);
         } catch (PDOException $exception) {
             if ($exception->getCode() !== '23000') {
                 throw $exception;
@@ -92,5 +98,20 @@ class ProductController
 
         header('Location: /products/variants?id=' . $productId);
         exit;
+    }
+
+    /** Downloads every product variant as CSV. */
+    public function export(): void
+    {
+        $rows = getConnection()->query(
+            'SELECT p.name, p.description, v.sku, v.size, v.colour, v.price, v.gst_percent, v.stock, p.is_active
+             FROM product_variants v
+             JOIN products p ON p.id = v.product_id
+             ORDER BY p.name, v.sku'
+        )->fetchAll(PDO::FETCH_NUM);
+
+        csvDownload('products-' . date('Y-m-d') . '.csv', [
+            'Product', 'Description', 'SKU', 'Size', 'Colour', 'Price', 'GST %', 'Stock', 'Active',
+        ], $rows);
     }
 }

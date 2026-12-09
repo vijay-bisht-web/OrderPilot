@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../Services/OrderService.php';
+
 class OrderController
 {
     public function index(): void
@@ -22,9 +24,10 @@ class OrderController
             $items[$order['id']] = $statement->fetchAll();
         }
 
-        $company = require __DIR__ . '/../../config/company.php';
+        $company  = require __DIR__ . '/../../config/company.php';
+        $statuses = OrderService::STATUSES;
 
-        $this->render('orders', compact('orders', 'items', 'company'));
+        $this->render('orders', compact('orders', 'items', 'company', 'statuses'));
     }
 
     public function create(string $error = ''): void
@@ -57,76 +60,25 @@ class OrderController
             $statement->execute([(int) ($_POST['customer_id'] ?? 0)]);
             $customer = $statement->fetch();
 
-            if (!$customer || !$customer['address'] || !$customer['city'] || !$customer['state'] || !$customer['pincode']) {
-                throw new InvalidArgumentException('Choose a customer with a complete address.');
+            if (!$customer) {
+                throw new InvalidArgumentException('Choose a customer.');
             }
 
-            $method   = ($_POST['method'] ?? '') === 'prepaid' ? 'prepaid' : 'cod';
-            $shipping = max(0, (float) ($_POST['shipping_charge'] ?? 0));
-            $discount = max(0, (float) ($_POST['discount'] ?? 0));
-
-            $db->prepare(
-                'INSERT INTO orders (order_number, customer_id, shipping_name, shipping_phone,
-                    shipping_address, shipping_city, shipping_state, shipping_pincode)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-            )->execute([
-                uniqid('TMP-'), $customer['id'], $customer['name'], $customer['phone'],
-                $customer['address'], $customer['city'], $customer['state'], $customer['pincode'],
-            ]);
-            $orderId = (int) $db->lastInsertId();
-
-            $subtotal = 0;
-
+            $lines = [];
             foreach ($_POST['variant_id'] ?? [] as $row => $variantId) {
-                if ($variantId === '') {
-                    continue;
+                if ($variantId !== '') {
+                    $lines[] = ['variant_id' => (int) $variantId, 'quantity' => (int) ($_POST['quantity'][$row] ?? 0)];
                 }
-
-                $quantity = (int) ($_POST['quantity'][$row] ?? 0);
-
-                $statement = $db->prepare(
-                    'SELECT v.*, p.name AS product_name
-                     FROM product_variants v
-                     JOIN products p ON p.id = v.product_id
-                     WHERE v.id = ?'
-                );
-                $statement->execute([(int) $variantId]);
-                $variant = $statement->fetch();
-
-                if (!$variant || $quantity < 1) {
-                    throw new InvalidArgumentException('Check the products and quantities.');
-                }
-
-                $update = $db->prepare('UPDATE product_variants SET stock = stock - ? WHERE id = ? AND stock >= ?');
-                $update->execute([$quantity, $variant['id'], $quantity]);
-
-                if ($update->rowCount() === 0) {
-                    throw new InvalidArgumentException('Not enough stock for ' . $variant['sku']);
-                }
-
-                $db->prepare(
-                    'INSERT INTO order_items (order_id, variant_id, product_name, sku, quantity, unit_price)
-                     VALUES (?, ?, ?, ?, ?, ?)'
-                )->execute([$orderId, $variant['id'], $variant['product_name'], $variant['sku'], $quantity, $variant['price']]);
-
-                $subtotal += $variant['price'] * $quantity;
             }
 
-            $total = $subtotal + $shipping - $discount;
-
-            if ($subtotal <= 0 || $total < 0) {
-                throw new InvalidArgumentException('Add a product and check the discount.');
-            }
-
-            $db->prepare(
-                'UPDATE orders SET order_number = ?, subtotal = ?, shipping_charge = ?, discount = ?, total = ? WHERE id = ?'
-            )->execute(['OP-' . (1000 + $orderId), $subtotal, $shipping, $discount, $total, $orderId]);
-
-            $db->prepare('INSERT INTO payments (order_id, method, amount) VALUES (?, ?, ?)')
-               ->execute([$orderId, $method, $total]);
-
-            $db->prepare('INSERT INTO order_status_history (order_id, new_status, changed_by) VALUES (?, ?, ?)')
-               ->execute([$orderId, 'pending', $_SESSION['admin_id']]);
+            OrderService::create(
+                $db,
+                $customer,
+                $lines,
+                ($_POST['method'] ?? '') === 'prepaid' ? 'prepaid' : 'cod',
+                max(0, (float) ($_POST['shipping_charge'] ?? 0)),
+                max(0, (float) ($_POST['discount'] ?? 0))
+            );
 
             $db->commit();
         } catch (InvalidArgumentException $exception) {
@@ -137,6 +89,102 @@ class OrderController
 
         header('Location: /orders');
         exit;
+    }
+
+    public function updateStatus(): void
+    {
+        checkCsrf();
+        $db = getConnection();
+
+        try {
+            $db->beginTransaction();
+            OrderService::changeStatus($db, (int) ($_POST['order_id'] ?? 0), $_POST['status'] ?? '');
+            $db->commit();
+        } catch (InvalidArgumentException $exception) {
+            $db->rollBack();
+            flash('danger', $exception->getMessage());
+        }
+
+        header('Location: /orders');
+        exit;
+    }
+
+    /** Downloads orders as CSV, optionally between two dates (from and to, as YYYY-MM-DD). */
+    public function export(): void
+    {
+        $db = getConnection();
+
+        $where  = [];
+        $params = [];
+
+        foreach (['from' => '>=', 'to' => '<='] as $key => $operator) {
+            $date = $_GET[$key] ?? '';
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+                $where[]  = "DATE(o.created_at) $operator ?";
+                $params[] = $date;
+            }
+        }
+
+        $condition = $where ? 'WHERE ' . implode(' AND ', $where) : '';
+
+        $statement = $db->prepare(
+            "SELECT o.*, c.email AS customer_email,
+                (SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_method,
+                (SELECT status FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_status
+             FROM orders o
+             JOIN customers c ON c.id = o.customer_id
+             $condition
+             ORDER BY o.id"
+        );
+        $statement->execute($params);
+        $orders = $statement->fetchAll();
+
+        $statement = $db->prepare(
+            "SELECT i.* FROM order_items i JOIN orders o ON o.id = i.order_id $condition ORDER BY i.id"
+        );
+        $statement->execute($params);
+
+        $items = [];
+        foreach ($statement->fetchAll() as $item) {
+            $items[$item['order_id']][] = $item;
+        }
+
+        $rows = [];
+        foreach ($orders as $order) {
+            $lines    = $items[$order['id']] ?? [];
+            $products = array_map(fn ($i) => $i['product_name'] . ' (' . $i['sku'] . ') x ' . $i['quantity'] . ' @ ' . $i['unit_price'], $lines);
+
+            $rows[] = [
+                $order['order_number'],
+                $order['created_at'],
+                $order['dispatched_at'],
+                $order['delivered_at'],
+                $order['rto_at'],
+                $order['status'],
+                $order['source'],
+                $order['shipping_name'],
+                $order['shipping_phone'],
+                implode(' | ', $products),
+                array_sum(array_column($lines, 'quantity')),
+                $order['subtotal'],
+                $order['shipping_charge'],
+                $order['discount'],
+                $order['gst_amount'],
+                $order['total'],
+                $order['payment_method'],
+                $order['payment_status'],
+                $order['shipping_address'],
+                $order['shipping_city'],
+                $order['shipping_state'],
+                $order['shipping_pincode'],
+            ];
+        }
+
+        csvDownload('orders-' . date('Y-m-d') . '.csv', [
+            'Order number', 'Order date', 'Dispatch date', 'Delivered date', 'RTO date', 'Status', 'Source',
+            'Customer', 'Phone', 'Products', 'Total quantity', 'Products total', 'Shipping', 'Discount', 'GST',
+            'Final amount', 'Payment method', 'Payment status', 'Address', 'City', 'State', 'Pincode',
+        ], $rows);
     }
 
     private function render(string $view, array $data): void

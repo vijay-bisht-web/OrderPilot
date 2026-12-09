@@ -44,4 +44,19 @@ class CustomerController
         header('Location: /customers');
         exit;
     }
+
+    /** Downloads all customers as CSV, with how many orders each has placed. */
+    public function export(): void
+    {
+        $rows = getConnection()->query(
+            'SELECT c.name, c.phone, c.email, c.address, c.city, c.state, c.pincode, c.created_at,
+                (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) AS orders
+             FROM customers c
+             ORDER BY c.id'
+        )->fetchAll(PDO::FETCH_NUM);
+
+        csvDownload('customers-' . date('Y-m-d') . '.csv', [
+            'Name', 'Phone', 'Email', 'Address', 'City', 'State', 'Pincode', 'Created', 'Orders',
+        ], $rows);
+    }
 }
