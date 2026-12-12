@@ -1,56 +1,118 @@
-<h1 class="h4 mb-4">Dashboard</h1>
-
 <?php
+$hour     = (int) date('G');
+$greeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good evening');
+$first    = explode(' ', trim((string) ($_SESSION['admin_name'] ?? '')))[0] ?: 'there';
+
+// [label, value, link, icon, tone, money?, needs attention when above zero?]
 $cards = [
-    ['Total orders', $stats['total_orders'], null],
-    ['Revenue (after refunds)', money($stats['revenue']), null],
-    ['Pending dispatch', $stats['pending_dispatch'], '/orders?status=pending'],
-    ['In transit', $stats['inTransit'], '/shipments?filter=transit'],
-    ['Delivered', $stats['delivered'], '/orders?status=delivered'],
-    ['Cancelled', $stats['cancelled'], '/orders?status=cancelled'],
-    ['Returned', $stats['returned'], '/orders?status=returned'],
-    ['Failed deliveries to handle', $stats['ndrOpen'], '/ndr'],
-    ['RTO parcels coming back', $stats['rtoMoving'], '/rto'],
-    ['COD waiting from Delhivery', money($stats['codDue']), '/payments'],
-    ['Refunds to send', money($stats['refundsDue']), '/returns'],
+    ['Total orders',                $stats['total_orders'],     '/orders',                    'bag',     '',          false, false],
+    ['Revenue (after refunds)',     $stats['revenue'],          '/reports',                   'rupee',   'money wide',     true,  false],
+    ['Pending dispatch',            $stats['pending_dispatch'], '/orders?status=pending',     'package', '',          false, true],
+    ['Failed deliveries to handle', $stats['ndrOpen'],          '/ndr',                       'alert',   '',          false, true],
+    ['In transit',                  $stats['inTransit'],        '/shipments?filter=transit',  'truck',   '',          false, false],
+    ['Delivered',                   $stats['delivered'],        '/orders?status=delivered',   'check',   'good',      false, false],
+    ['COD waiting from Delhivery',  $stats['codDue'],           '/payments',                  'wallet',  'money',     true,  false],
+    ['Refunds to send',             $stats['refundsDue'],       '/returns',                   'undo',    '',          true,  true],
+    ['RTO parcels coming back',     $stats['rtoMoving'],        '/rto',                       'return',  '',          false, false],
+    ['Returned',                    $stats['returned'],         '/orders?status=returned',    'undo',    'bad',       false, false],
+    ['Cancelled',                   $stats['cancelled'],        '/orders?status=cancelled',   'x',       'bad',       false, false],
 ];
 ?>
-<div class="row g-3 mb-4">
-    <?php foreach ($cards as [$label, $value, $link]): ?>
-        <div class="col-sm-6 col-lg-3">
-            <div class="card shadow-sm h-100">
-                <div class="card-body">
-                    <div class="text-muted small"><?= e($label) ?></div>
-                    <div class="fs-4 fw-bold"><?= $link ? '<a class="text-decoration-none" href="' . e($link) . '">' . e((string) $value) . '</a>' : e((string) $value) ?></div>
-                </div>
+<div class="page-head">
+    <div>
+        <h1 class="h4"><?= e($greeting) ?>, <?= e($first) ?></h1>
+        <div class="sub">Here is what is happening with your orders.</div>
+    </div>
+</div>
+
+<div class="stat-grid">
+    <?php foreach ($cards as [$label, $value, $link, $iconName, $tone, $isMoney, $watch]): ?>
+        <?php $attention = $watch && (float) $value > 0; ?>
+        <a class="card stat lift <?= $tone ?> <?= $attention ? 'attention' : '' ?>" href="<?= e($link) ?>">
+            <div class="stat-top">
+                <span class="stat-icon"><?= icon($iconName, 20) ?></span>
+                <span class="stat-go"><?= icon('arrow', 18) ?></span>
             </div>
-        </div>
+            <div class="stat-label"><?= e($label) ?></div>
+            <div class="stat-value" data-count="<?= (float) $value ?>" <?= $isMoney ? 'data-money' : '' ?>><?= $isMoney ? e(money($value)) : e((string) $value) ?></div>
+        </a>
     <?php endforeach; ?>
 </div>
 
 <div class="row g-3">
-    <div class="col-lg-8"><div class="card"><div class="card-body"><h2 class="h6">Last 30 days</h2><canvas id="chartDays" height="110"></canvas></div></div></div>
-    <div class="col-lg-4"><div class="card"><div class="card-body"><h2 class="h6">Orders by status</h2><canvas id="chartStatus"></canvas></div></div></div>
-    <div class="col-lg-6"><div class="card"><div class="card-body"><h2 class="h6">Top states</h2><canvas id="chartState" height="140"></canvas></div></div></div>
-    <div class="col-lg-6"><div class="card"><div class="card-body"><h2 class="h6">COD vs prepaid</h2><canvas id="chartPayment" height="140"></canvas></div></div></div>
+    <div class="col-lg-8"><div class="card h-100"><div class="card-body"><h2 class="h6">Last 30 days</h2><div class="chart-box"><canvas id="chartDays" height="120"></canvas></div></div></div></div>
+    <div class="col-lg-4"><div class="card h-100"><div class="card-body"><h2 class="h6">Orders by status</h2><div class="chart-box round"><canvas id="chartStatus"></canvas></div></div></div></div>
+    <div class="col-lg-6"><div class="card h-100"><div class="card-body"><h2 class="h6">Top states</h2><div class="chart-box"><canvas id="chartState" height="150"></canvas></div></div></div></div>
+    <div class="col-lg-6"><div class="card h-100"><div class="card-body"><h2 class="h6">COD vs prepaid</h2><div class="chart-box round"><canvas id="chartPayment"></canvas></div></div></div></div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
 const data = <?= json_encode($charts, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
-const colours = ['#0d6efd', '#198754', '#ffc107', '#dc3545', '#6f42c1', '#0dcaf0', '#fd7e14', '#6c757d'];
+const palette = ['#0a7391', '#17b3a3', '#f2a33a', '#e2605a', '#7a6ee0', '#5ab0e8', '#9aa8b6', '#2f8f5b'];
+const ink = '#5a6b7e', grid = 'rgba(15, 34, 54, 0.07)';
 
-new Chart(document.getElementById('chartDays'), {
-    data: {
-        labels: data.days,
-        datasets: [
-            { type: 'bar', label: 'Orders', data: data.orders, backgroundColor: '#0d6efd55', yAxisID: 'y' },
-            { type: 'line', label: 'Revenue (₹)', data: data.revenue, borderColor: '#198754', tension: 0.3, yAxisID: 'y1' }
-        ]
-    },
-    options: { scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false } } } }
+Chart.defaults.font.family = 'Inter, "Segoe UI", system-ui, sans-serif';
+Chart.defaults.font.size = 12;
+Chart.defaults.color = ink;
+Chart.defaults.animation = { duration: 700, easing: 'easeOutQuart' };
+Chart.defaults.plugins.legend.labels.usePointStyle = true;
+Chart.defaults.plugins.legend.labels.boxWidth = 8;
+Chart.defaults.plugins.legend.labels.padding = 16;
+Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(15, 34, 54, 0.92)';
+Chart.defaults.plugins.tooltip.padding = 10;
+Chart.defaults.plugins.tooltip.cornerRadius = 10;
+Chart.defaults.plugins.tooltip.boxPadding = 4;
+if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { Chart.defaults.animation = false; }
+
+// Draw the charts when they scroll into view, so the animation is seen, not wasted off-screen
+function onVisible(canvasId, draw) {
+    const el = document.getElementById(canvasId);
+    if (!('IntersectionObserver' in window)) { draw(el); return; }
+    const watcher = new IntersectionObserver((entries) => {
+        if (entries.some(entry => entry.isIntersecting)) { watcher.disconnect(); draw(el); }
+    }, { rootMargin: '0px 0px -8% 0px' });
+    watcher.observe(el);
+}
+
+onVisible('chartDays', (el) => {
+    const g = el.getContext('2d').createLinearGradient(0, 0, 0, 260);
+    g.addColorStop(0, 'rgba(10, 115, 145, 0.85)');
+    g.addColorStop(1, 'rgba(10, 115, 145, 0.25)');
+    new Chart(el, {
+        data: {
+            labels: data.days,
+            datasets: [
+                { type: 'bar', label: 'Orders', data: data.orders, backgroundColor: g, borderRadius: 6, borderSkipped: false, yAxisID: 'y', maxBarThickness: 22 },
+                { type: 'line', label: 'Revenue (\u20B9)', data: data.revenue, borderColor: '#f2a33a', backgroundColor: '#f2a33a', borderWidth: 2.5, tension: 0.35, pointRadius: 0, pointHoverRadius: 5, yAxisID: 'y1' }
+            ]
+        },
+        options: {
+            interaction: { mode: 'index', intersect: false },
+            scales: {
+                x: { grid: { display: false }, border: { display: false }, ticks: { maxTicksLimit: 8 } },
+                y: { beginAtZero: true, grid: { color: grid }, border: { display: false }, ticks: { precision: 0 } },
+                y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, border: { display: false } }
+            }
+        }
+    });
 });
-new Chart(document.getElementById('chartStatus'), { type: 'doughnut', data: { labels: data.statusLabels, datasets: [{ data: data.statusValues, backgroundColor: colours }] } });
-new Chart(document.getElementById('chartState'), { type: 'bar', data: { labels: data.stateLabels, datasets: [{ label: 'Orders', data: data.stateValues, backgroundColor: '#0d6efd' }] }, options: { indexAxis: 'y', plugins: { legend: { display: false } } } });
-new Chart(document.getElementById('chartPayment'), { type: 'pie', data: { labels: data.paymentLabels, datasets: [{ data: data.paymentValues, backgroundColor: colours }] } });
+
+onVisible('chartStatus', (el) => new Chart(el, {
+    type: 'doughnut',
+    data: { labels: data.statusLabels, datasets: [{ data: data.statusValues, backgroundColor: palette, borderColor: '#fff', borderWidth: 3, hoverOffset: 6 }] },
+    options: { cutout: '66%', plugins: { legend: { position: 'bottom' } } }
+}));
+
+onVisible('chartState', (el) => new Chart(el, {
+    type: 'bar',
+    data: { labels: data.stateLabels, datasets: [{ label: 'Orders', data: data.stateValues, backgroundColor: '#0a7391', borderRadius: 6, borderSkipped: false, maxBarThickness: 18 }] },
+    options: { indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { grid: { color: grid }, border: { display: false }, ticks: { precision: 0 } }, y: { grid: { display: false }, border: { display: false } } } }
+}));
+
+onVisible('chartPayment', (el) => new Chart(el, {
+    type: 'doughnut',
+    data: { labels: data.paymentLabels, datasets: [{ data: data.paymentValues, backgroundColor: ['#0a7391', '#f2a33a', '#7a6ee0'], borderColor: '#fff', borderWidth: 3, hoverOffset: 6 }] },
+    options: { cutout: '66%', plugins: { legend: { position: 'bottom' } } }
+}));
 </script>

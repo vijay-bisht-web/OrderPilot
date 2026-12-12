@@ -28,13 +28,13 @@ $breakdown = function (array $order) use ($items, $company) {
     <h1 class="h4 mb-0">Orders</h1>
     <div class="d-flex gap-2 align-items-center">
         <?php $bulkType = 'orders'; require __DIR__ . '/partials/bulk_tools.php'; ?>
-        <a href="/orders/new" class="btn btn-primary btn-sm">New order</a>
+        <a href="/orders/new" class="btn btn-primary btn-sm"><?= icon('plus', 16) ?> New order</a>
     </div>
 </div>
 
-<form method="get" class="row g-2 mb-3 align-items-end">
-    <div class="col-md-3"><input name="q" class="form-control form-control-sm" placeholder="Order, customer, phone, AWB" value="<?= e($_GET['q'] ?? '') ?>"></div>
-    <div class="col-md-2">
+<form method="get" class="filters">
+    <div class="f q"><input name="q" class="form-control form-control-sm" placeholder="Order, customer, phone, AWB" value="<?= e($_GET['q'] ?? '') ?>"></div>
+    <div class="f">
         <select name="status" class="form-select form-select-sm">
             <option value="">All statuses</option>
             <?php foreach ($statuses as $status): ?>
@@ -42,14 +42,14 @@ $breakdown = function (array $order) use ($items, $company) {
             <?php endforeach; ?>
         </select>
     </div>
-    <div class="col-md-1">
+    <div class="f">
         <select name="payment" class="form-select form-select-sm">
             <option value="">Payment</option>
             <option value="cod" <?= ($_GET['payment'] ?? '') === 'cod' ? 'selected' : '' ?>>COD</option>
             <option value="prepaid" <?= ($_GET['payment'] ?? '') === 'prepaid' ? 'selected' : '' ?>>Prepaid</option>
         </select>
     </div>
-    <div class="col-md-2">
+    <div class="f">
         <select name="source" class="form-select form-select-sm">
             <option value="">All sources</option>
             <?php foreach (['manual', 'shopify', 'woocommerce'] as $source): ?>
@@ -57,9 +57,9 @@ $breakdown = function (array $order) use ($items, $company) {
             <?php endforeach; ?>
         </select>
     </div>
-    <div class="col-md-2"><input type="date" name="from" class="form-control form-control-sm" value="<?= e($_GET['from'] ?? '') ?>" title="From date"></div>
-    <div class="col-md-2"><input type="date" name="to" class="form-control form-control-sm" value="<?= e($_GET['to'] ?? '') ?>" title="To date"></div>
-    <div class="col-auto"><button class="btn btn-primary btn-sm">Filter</button> <a href="/orders" class="btn btn-outline-secondary btn-sm">Clear</a></div>
+    <div class="f"><input type="date" name="from" class="form-control form-control-sm" value="<?= e($_GET['from'] ?? '') ?>" title="From date"></div>
+    <div class="f"><input type="date" name="to" class="form-control form-control-sm" value="<?= e($_GET['to'] ?? '') ?>" title="To date"></div>
+    <div class="act"><button class="btn btn-primary btn-sm">Filter</button><a href="/orders" class="btn btn-outline-secondary btn-sm">Clear</a></div>
 </form>
 
 <form method="post" action="/shipments/bulk-create" id="bulkShip">
