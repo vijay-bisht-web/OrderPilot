@@ -20,12 +20,24 @@
         <div class="row">
             <aside class="col-md-2 bg-white border-end p-3" style="min-height: calc(100vh - 57px);">
 <?php $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH); ?>
-<ul class="nav nav-pills flex-column">
-    <li class="nav-item"><a class="nav-link <?= $path === '/' ? 'active' : '' ?>" href="/">Dashboard</a></li>
-    <li class="nav-item"><a class="nav-link <?= str_starts_with($path, '/orders') ? 'active' : '' ?>" href="/orders">Orders</a></li>
-    <li class="nav-item"><a class="nav-link <?= str_starts_with($path, '/products') ? 'active' : ''?>" href="/products">Products</a></li>
-    <li class="nav-item"><a class="nav-link <?= str_starts_with($path, '/customers') ? 'active' : '' ?>" href="/customers">Customers</a></li>
-</ul>
+<?php
+$menu = [
+    'Overview' => [['/', 'Dashboard', true], ['/reports', 'Reports', false]],
+    'Sales' => [['/orders', 'Orders', false], ['/products', 'Products', false], ['/customers', 'Customers', false]],
+    'Shipping' => [['/shipments', 'Shipments', false], ['/ndr', 'Failed deliveries', false], ['/rto', 'RTO', false]],
+    'Money' => [['/payments', 'Payments', false], ['/returns', 'Returns and refunds', false]],
+    'System' => [['/settings', 'Settings', false], ['/logs', 'Logs', false]],
+];
+?>
+<?php foreach ($menu as $group => $links): ?>
+    <div class="text-uppercase text-muted small mt-3 mb-1"><?= e($group) ?></div>
+    <ul class="nav nav-pills flex-column">
+        <?php foreach ($links as [$href, $label, $exact]): ?>
+            <?php $on = $exact ? $path === $href : str_starts_with($path, $href); ?>
+            <li class="nav-item"><a class="nav-link py-1 <?= $on ? 'active' : '' ?>" href="<?= $href ?>"><?= e($label) ?></a></li>
+        <?php endforeach; ?>
+    </ul>
+<?php endforeach; ?>
             </aside>
             <main class="col-md-10 p-4">
                 <?php foreach (takeFlash() as $message): ?>

@@ -35,6 +35,7 @@ CREATE TABLE product_variants (
     price      DECIMAL(10,2) NOT NULL,
     gst_percent DECIMAL(5,2) NOT NULL DEFAULT 0,
     stock      INT NOT NULL DEFAULT 0,
+    weight_grams INT UNSIGNED NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -43,7 +44,9 @@ CREATE TABLE orders (
     order_number      VARCHAR(50) NOT NULL UNIQUE,
     customer_id       INT UNSIGNED NOT NULL,
     source            ENUM('manual','shopify','woocommerce') NOT NULL DEFAULT 'manual',
+    integration_id    INT UNSIGNED NULL,
     external_order_id VARCHAR(100) NULL,
+    external_ref      VARCHAR(100) NULL,
     status            ENUM('pending','confirmed','packed','shipped','delivered','cancelled','returned') NOT NULL DEFAULT 'pending',
     shipping_name     VARCHAR(150) NOT NULL,
     shipping_phone    VARCHAR(20)  NOT NULL,
@@ -55,10 +58,13 @@ CREATE TABLE orders (
     shipping_charge   DECIMAL(10,2) NOT NULL DEFAULT 0,
     discount          DECIMAL(10,2) NOT NULL DEFAULT 0,
     gst_amount        DECIMAL(10,2) NOT NULL DEFAULT 0,
+    prices_include_gst BOOLEAN NOT NULL DEFAULT TRUE,
     total             DECIMAL(10,2) NOT NULL DEFAULT 0,
     dispatched_at     DATETIME NULL,
     delivered_at      DATETIME NULL,
     rto_at            DATETIME NULL,
+    fulfilment_synced_at DATETIME NULL,
+    notes             VARCHAR(500) NULL,
     created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uq_source_order (source, external_order_id),
     INDEX idx_orders_status (status),
@@ -93,11 +99,23 @@ CREATE TABLE payments (
 CREATE TABLE shipments (
     id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     order_id     INT UNSIGNED NOT NULL,
+    integration_id INT UNSIGNED NULL,
     courier      VARCHAR(50) NOT NULL DEFAULT 'delhivery',
     awb_number   VARCHAR(100) NULL UNIQUE,
     status       VARCHAR(100) NOT NULL DEFAULT 'created',
     shipped_at   DATETIME NULL,
     delivered_at DATETIME NULL,
+    weight_grams INT UNSIGNED NOT NULL DEFAULT 500,
+    status_type  VARCHAR(10) NULL,
+    status_code  VARCHAR(20) NULL,
+    last_location VARCHAR(150) NULL,
+    last_scan_at DATETIME NULL,
+    last_instructions VARCHAR(255) NULL,
+    pickup_requested_at DATETIME NULL,
+    cancelled_at DATETIME NULL,
+    rto_status   ENUM('none','initiated','in_transit','received') NOT NULL DEFAULT 'none',
+    rto_received_at DATETIME NULL,
+    last_tracked_at DATETIME NULL,
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -112,4 +130,140 @@ CREATE TABLE order_status_history (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
     FOREIGN KEY (changed_by) REFERENCES admins(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE integrations (
+    id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    provider         ENUM('delhivery','shopify','woocommerce') NOT NULL,
+    label            VARCHAR(100) NOT NULL,
+    config_encrypted TEXT NOT NULL,
+    is_active        BOOLEAN NOT NULL DEFAULT TRUE,
+    last_synced_at   DATETIME NULL,
+    last_status      VARCHAR(255) NULL,
+    created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE api_logs (
+    id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    integration_id   INT UNSIGNED NULL,
+    provider         VARCHAR(20) NOT NULL,
+    method           VARCHAR(10) NOT NULL,
+    url              VARCHAR(500) NOT NULL,
+    http_status      INT NULL,
+    duration_ms      INT UNSIGNED NOT NULL DEFAULT 0,
+    request_excerpt  TEXT NULL,
+    response_excerpt TEXT NULL,
+    error            VARCHAR(255) NULL,
+    created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_api_logs_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE activity_logs (
+    id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    admin_id   INT UNSIGNED NULL,
+    action     VARCHAR(60) NOT NULL,
+    entity     VARCHAR(40) NULL,
+    entity_id  INT UNSIGNED NULL,
+    details    VARCHAR(500) NULL,
+    ip         VARCHAR(45) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_activity_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE sync_runs (
+    id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    integration_id INT UNSIGNED NOT NULL,
+    started_at     DATETIME NOT NULL,
+    finished_at    DATETIME NULL,
+    fetched        INT UNSIGNED NOT NULL DEFAULT 0,
+    created        INT UNSIGNED NOT NULL DEFAULT 0,
+    skipped        INT UNSIGNED NOT NULL DEFAULT 0,
+    failed         INT UNSIGNED NOT NULL DEFAULT 0,
+    message        VARCHAR(500) NULL,
+    INDEX idx_sync_runs_integration (integration_id, started_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE shipment_scans (
+    id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    shipment_id  INT UNSIGNED NOT NULL,
+    scanned_at   DATETIME NOT NULL,
+    status       VARCHAR(100) NOT NULL,
+    status_code  VARCHAR(20) NULL,
+    location     VARCHAR(150) NOT NULL DEFAULT '',
+    instructions VARCHAR(255) NULL,
+    UNIQUE KEY uq_scan (shipment_id, scanned_at, status, location),
+    FOREIGN KEY (shipment_id) REFERENCES shipments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE ndr_cases (
+    id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    shipment_id INT UNSIGNED NOT NULL UNIQUE,
+    order_id    INT UNSIGNED NOT NULL,
+    status_code VARCHAR(20) NULL,
+    reason      VARCHAR(255) NULL,
+    attempts    INT UNSIGNED NOT NULL DEFAULT 1,
+    status      ENUM('open','action_requested','resolved','rto') NOT NULL DEFAULT 'open',
+    action      VARCHAR(30) NULL,
+    action_note VARCHAR(255) NULL,
+    created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (shipment_id) REFERENCES shipments(id) ON DELETE CASCADE,
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE cod_remittances (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    awb_number      VARCHAR(100) NOT NULL UNIQUE,
+    order_id        INT UNSIGNED NULL,
+    amount          DECIMAL(10,2) NOT NULL,
+    expected_amount DECIMAL(10,2) NULL,
+    utr             VARCHAR(100) NULL,
+    remitted_on     DATE NULL,
+    match_status    ENUM('matched','amount_mismatch','unknown_awb','accepted') NOT NULL,
+    imported_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE returns (
+    id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    order_id   INT UNSIGNED NOT NULL,
+    status     ENUM('requested','approved','received','rejected') NOT NULL DEFAULT 'requested',
+    reason     VARCHAR(255) NULL,
+    restocked  BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE refunds (
+    id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    order_id    INT UNSIGNED NOT NULL,
+    return_id   INT UNSIGNED NULL,
+    amount      DECIMAL(10,2) NOT NULL,
+    method      VARCHAR(50) NULL,
+    reference   VARCHAR(100) NULL,
+    reason      VARCHAR(255) NULL,
+    refunded_at DATETIME NOT NULL,
+    created_by  INT UNSIGNED NULL,
+    created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+    FOREIGN KEY (return_id) REFERENCES returns(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE login_attempts (
+    id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    ip           VARCHAR(45) NOT NULL,
+    email        VARCHAR(150) NOT NULL,
+    attempted_at DATETIME NOT NULL,
+    INDEX idx_login_ip (ip, attempted_at),
+    INDEX idx_login_email (email, attempted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE webhook_events (
+    id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    source      VARCHAR(20) NOT NULL,
+    event_id    VARCHAR(100) NOT NULL,
+    received_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_webhook (source, event_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

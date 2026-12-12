@@ -1,103 +1,86 @@
 <?php
 
-session_start();
-
-require __DIR__ . '/../config/database.php';
-require __DIR__ . '/../app/Core/helpers.php';
-require __DIR__ . '/../app/Core/Router.php';
-require __DIR__ . '/../app/Controllers/AuthController.php';
-require __DIR__ . '/../app/Controllers/DashboardController.php';
-require __DIR__ . '/../app/Controllers/ProductController.php';
-require __DIR__ . '/../app/Controllers/CustomerController.php';
-require __DIR__ . '/../app/Controllers/OrderController.php';
-require __DIR__ . '/../app/Controllers/ImportController.php';
+require __DIR__ . '/../app/bootstrap.php';
 
 $router = new Router();
 
+/** Registers a page that needs login: GET or POST, controller class and method. */
+$page = function (string $method, string $path, string $controller, string $action, ?callable $args = null) use ($router): void {
+    $router->{strtolower($method)}($path, function () use ($controller, $action, $args) {
+        requireLogin();
+        (new $controller())->$action(...($args ? $args() : []));
+    });
+};
+
 // Dashboard
-$router->get('/', function () {
-    requireLogin();
-    (new DashboardController())->index();
-});
+$page('GET', '/', 'DashboardController', 'index');
 
-// Products
-$router->get('/products', function () {
-    requireLogin();
-    (new ProductController())->index();
-});
-
-$router->get('/products/export', function () {
-    requireLogin();
-    (new ProductController())->export();
-});
-
-$router->post('/products', function () {
-    requireLogin();
-    (new ProductController())->store();
-});
-
-// Variants
-$router->get('/products/variants', function () {
-    requireLogin();
-    (new ProductController())->variants((int) ($_GET['id'] ?? 0));
-});
-
-$router->post('/products/variants', function () {
-    requireLogin();
-    (new ProductController())->storeVariant();
-});
+// Products and variants
+$page('GET', '/products', 'ProductController', 'index');
+$page('GET', '/products/export', 'ProductController', 'export');
+$page('POST', '/products', 'ProductController', 'store');
+$page('GET', '/products/variants', 'ProductController', 'variants', fn () => [(int) ($_GET['id'] ?? 0)]);
+$page('POST', '/products/variants', 'ProductController', 'storeVariant');
 
 // Customers
-$router->get('/customers', function () {
-    requireLogin();
-    (new CustomerController())->index();
-});
+$page('GET', '/customers', 'CustomerController', 'index');
+$page('GET', '/customers/export', 'CustomerController', 'export');
+$page('POST', '/customers', 'CustomerController', 'store');
 
-$router->get('/customers/export', function () {
-    requireLogin();
-    (new CustomerController())->export();
-});
-
-$router->post('/customers', function () {
-    requireLogin();
-    (new CustomerController())->store();
-});
 // Orders
-$router->get('/orders', function () {
-    requireLogin();
-    (new OrderController())->index();
-});
-
-$router->get('/orders/new', function () {
-    requireLogin();
-    (new OrderController())->create();
-});
-
-$router->get('/orders/export', function () {
-    requireLogin();
-    (new OrderController())->export();
-});
-
-$router->post('/orders/status', function () {
-    requireLogin();
-    (new OrderController())->updateStatus();
-});
-
-$router->post('/orders', function () {
-    requireLogin();
-    (new OrderController())->store();
-});
+$page('GET', '/orders', 'OrderController', 'index');
+$page('GET', '/orders/new', 'OrderController', 'create');
+$page('GET', '/orders/view', 'OrderController', 'show');
+$page('GET', '/orders/export', 'OrderController', 'export');
+$page('POST', '/orders/status', 'OrderController', 'updateStatus');
+$page('POST', '/orders', 'OrderController', 'store');
 
 // Bulk import
-$router->get('/import/template', function () {
-    requireLogin();
-    (new ImportController())->template();
-});
+$page('GET', '/import/template', 'ImportController', 'template');
+$page('POST', '/import', 'ImportController', 'upload');
 
-$router->post('/import', function () {
-    requireLogin();
-    (new ImportController())->upload();
-});
+// Shipments (Delhivery)
+$page('GET', '/shipments', 'ShipmentController', 'index');
+$page('POST', '/shipments/create', 'ShipmentController', 'create');
+$page('POST', '/shipments/bulk-create', 'ShipmentController', 'bulkCreate');
+$page('POST', '/shipments/cancel', 'ShipmentController', 'cancel');
+$page('POST', '/shipments/track', 'ShipmentController', 'track');
+$page('POST', '/shipments/pickup', 'ShipmentController', 'pickup');
+$page('GET', '/shipments/label', 'ShipmentController', 'label');
+$page('GET', '/shipments/pincode', 'ShipmentController', 'pincode');
+
+// Failed deliveries and courier returns
+$page('GET', '/ndr', 'NdrController', 'index');
+$page('POST', '/ndr/action', 'NdrController', 'action');
+$page('POST', '/ndr/resolve', 'NdrController', 'resolve');
+$page('GET', '/rto', 'RtoController', 'index');
+$page('POST', '/rto/received', 'RtoController', 'received');
+
+// Payments, returns, refunds
+$page('GET', '/payments', 'PaymentController', 'index');
+$page('POST', '/payments/mark-paid', 'PaymentController', 'markPaid');
+$page('POST', '/payments/remittance', 'PaymentController', 'uploadRemittance');
+$page('GET', '/payments/remittance-template', 'PaymentController', 'remittanceTemplate');
+$page('POST', '/payments/accept', 'PaymentController', 'acceptRemittance');
+$page('GET', '/returns', 'ReturnController', 'index');
+$page('POST', '/returns/create', 'ReturnController', 'create');
+$page('POST', '/returns/status', 'ReturnController', 'setStatus');
+$page('POST', '/refunds/create', 'ReturnController', 'refund');
+
+// Reports, logs, settings
+$page('GET', '/reports', 'ReportController', 'index');
+$page('GET', '/reports/export', 'ReportController', 'export');
+$page('GET', '/logs', 'LogsController', 'index');
+$page('GET', '/settings', 'SettingsController', 'index');
+$page('GET', '/settings/edit', 'SettingsController', 'form');
+$page('POST', '/settings/save', 'SettingsController', 'save');
+$page('POST', '/settings/test', 'SettingsController', 'test');
+$page('POST', '/settings/sync', 'SettingsController', 'sync');
+$page('POST', '/settings/delete', 'SettingsController', 'delete');
+
+// Store webhooks: no login, they prove themselves with a signature
+$router->post('/webhooks/shopify', fn () => (new WebhookController())->shopify());
+$router->post('/webhooks/woocommerce', fn () => (new WebhookController())->woocommerce());
 
 // Login and logout
 $router->get('/login', fn () => (new AuthController())->showLogin());

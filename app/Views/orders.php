@@ -15,8 +15,8 @@ $breakdown = function (array $order) use ($items, $company) {
         <tr><td colspan="2">Shipping</td><td class="text-end">+ ₹<?= number_format($order['shipping_charge'], 2) ?></td></tr>
         <tr><td colspan="2">Discount</td><td class="text-end">- ₹<?= number_format($order['discount'], 2) ?></td></tr>
         <?php if ($order['gst_amount'] > 0): ?>
-            <tr><td colspan="2">GST <?= $company['prices_include_gst'] ? '(included in the amount)' : '' ?></td>
-                <td class="text-end"><?= $company['prices_include_gst'] ? '' : '+ ' ?>₹<?= number_format($order['gst_amount'], 2) ?></td></tr>
+            <tr><td colspan="2">GST <?= $order['prices_include_gst'] ? '(included in the amount)' : '' ?></td>
+                <td class="text-end"><?= $order['prices_include_gst'] ? '' : '+ ' ?>₹<?= number_format($order['gst_amount'], 2) ?></td></tr>
         <?php endif; ?>
         <tr class="fw-bold"><td colspan="2">Final amount</td><td class="text-end">₹<?= number_format($order['total'], 2) ?></td></tr>
     </table>
@@ -32,41 +32,93 @@ $breakdown = function (array $order) use ($items, $company) {
     </div>
 </div>
 
-<div class="row g-3">
-    <div class="col-12">
-        <table class="table table-bordered bg-white">
-            <tr><th>Order</th><th>Customer</th><th>Total</th><th>Status</th><th>Date</th><th>Invoice</th></tr>
-            <?php foreach ($orders as $order): ?>
-                <tr>
-                    <td><?= e($order['order_number']) ?></td>
-                    <td><?= e($order['customer_name']) ?></td>
-                    <td>
-                        <button class="btn btn-link p-0" data-bs-toggle="modal" data-bs-target="#price<?= $order['id'] ?>">
-                            ₹<?= number_format($order['total'], 2) ?>
-                        </button>
-                    </td>
-                    <td>
-                        <?php if (in_array($order['status'], ['cancelled', 'returned'], true)): ?>
-                            <span class="badge text-bg-secondary"><?= e($order['status']) ?></span>
-                        <?php else: ?>
-                            <form method="post" action="/orders/status" class="m-0">
-                                <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
-                                <input type="hidden" name="order_id" value="<?= $order['id'] ?>">
-                                <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
-                                    <?php foreach ($statuses as $status): ?>
-                                        <option value="<?= $status ?>" <?= $status === $order['status'] ? 'selected' : '' ?>><?= $status ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </form>
-                        <?php endif; ?>
-                    </td>
-                    <td><?= e($order['created_at']) ?></td>
-                    <td><button class="btn btn-sm btn-outline-primary" onclick="downloadInvoice(<?= $order['id'] ?>, '<?= e($order['order_number']) ?>')">PDF</button></td>
-                </tr>
+<form method="get" class="row g-2 mb-3 align-items-end">
+    <div class="col-md-3"><input name="q" class="form-control form-control-sm" placeholder="Order, customer, phone, AWB" value="<?= e($_GET['q'] ?? '') ?>"></div>
+    <div class="col-md-2">
+        <select name="status" class="form-select form-select-sm">
+            <option value="">All statuses</option>
+            <?php foreach ($statuses as $status): ?>
+                <option value="<?= $status ?>" <?= ($_GET['status'] ?? '') === $status ? 'selected' : '' ?>><?= $status ?></option>
             <?php endforeach; ?>
-        </table>
+        </select>
     </div>
+    <div class="col-md-1">
+        <select name="payment" class="form-select form-select-sm">
+            <option value="">Payment</option>
+            <option value="cod" <?= ($_GET['payment'] ?? '') === 'cod' ? 'selected' : '' ?>>COD</option>
+            <option value="prepaid" <?= ($_GET['payment'] ?? '') === 'prepaid' ? 'selected' : '' ?>>Prepaid</option>
+        </select>
+    </div>
+    <div class="col-md-2">
+        <select name="source" class="form-select form-select-sm">
+            <option value="">All sources</option>
+            <?php foreach (['manual', 'shopify', 'woocommerce'] as $source): ?>
+                <option value="<?= $source ?>" <?= ($_GET['source'] ?? '') === $source ? 'selected' : '' ?>><?= $source ?></option>
+            <?php endforeach; ?>
+        </select>
+    </div>
+    <div class="col-md-2"><input type="date" name="from" class="form-control form-control-sm" value="<?= e($_GET['from'] ?? '') ?>" title="From date"></div>
+    <div class="col-md-2"><input type="date" name="to" class="form-control form-control-sm" value="<?= e($_GET['to'] ?? '') ?>" title="To date"></div>
+    <div class="col-auto"><button class="btn btn-primary btn-sm">Filter</button> <a href="/orders" class="btn btn-outline-secondary btn-sm">Clear</a></div>
+</form>
+
+<form method="post" action="/shipments/bulk-create" id="bulkShip">
+    <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+    <input type="hidden" name="back" value="<?= e($_SERVER['REQUEST_URI']) ?>">
+</form>
+
+<div class="d-flex gap-2 mb-2">
+    <button form="bulkShip" class="btn btn-outline-primary btn-sm" <?= $delhiveryReady ? '' : 'disabled title="Connect Delhivery in Settings first"' ?>>Create Delhivery shipments for selected</button>
 </div>
+
+<table class="table table-bordered bg-white align-middle small">
+    <tr>
+        <th><input type="checkbox" onclick="document.querySelectorAll('.pick').forEach(c => c.checked = this.checked)"></th>
+        <th>Order</th><th>Customer</th><th>Total</th><th>Status</th><th>Date</th><th>AWB</th><th>Invoice</th>
+    </tr>
+    <?php foreach ($orders as $order): ?>
+        <tr>
+            <td>
+                <?php if (in_array($order['status'], ['pending', 'confirmed', 'packed'], true) && !$order['active_shipments']): ?>
+                    <input type="checkbox" class="pick" form="bulkShip" name="order_ids[]" value="<?= $order['id'] ?>">
+                <?php endif; ?>
+            </td>
+            <td>
+                <a href="/orders/view?id=<?= $order['id'] ?>"><?= e($order['order_number']) ?></a>
+                <?php if ($order['source'] !== 'manual'): ?><span class="badge text-bg-light"><?= e($order['source']) ?></span><?php endif; ?>
+            </td>
+            <td><?= e($order['customer_name']) ?></td>
+            <td>
+                <button type="button" class="btn btn-link btn-sm p-0" data-bs-toggle="modal" data-bs-target="#price<?= $order['id'] ?>">
+                    ₹<?= number_format($order['total'], 2) ?>
+                </button>
+                <span class="text-muted"><?= $order['payment_method'] === 'cod' ? 'COD' : 'Prepaid' ?></span>
+            </td>
+            <td>
+                <?php if (in_array($order['status'], ['cancelled', 'returned'], true)): ?>
+                    <span class="badge text-bg-<?= statusColour($order['status']) ?>"><?= e($order['status']) ?></span>
+                <?php else: ?>
+                    <form method="post" action="/orders/status" class="m-0">
+                        <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                        <input type="hidden" name="order_id" value="<?= $order['id'] ?>">
+                        <input type="hidden" name="back" value="<?= e($_SERVER['REQUEST_URI']) ?>">
+                        <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
+                            <?php foreach ($statuses as $status): ?>
+                                <option value="<?= $status ?>" <?= $status === $order['status'] ? 'selected' : '' ?>><?= $status ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </form>
+                <?php endif; ?>
+            </td>
+            <td><?= e($order['created_at']) ?></td>
+            <td><?= e($order['awb_number'] ?? '') ?></td>
+            <td><button type="button" class="btn btn-sm btn-outline-primary" onclick="downloadInvoice(<?= $order['id'] ?>, '<?= e($order['order_number']) ?>')">PDF</button></td>
+        </tr>
+    <?php endforeach; ?>
+    <?php if (!$orders): ?><tr><td colspan="8" class="text-muted">No orders match.</td></tr><?php endif; ?>
+</table>
+
+<?php require __DIR__ . '/partials/pager.php'; ?>
 
 <?php foreach ($orders as $order): ?>
     <div class="modal fade" id="price<?= $order['id'] ?>" tabindex="-1">

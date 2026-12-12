@@ -1,0 +1,300 @@
+<?php
+
+/**
+ * Shopify Admin GraphQL API for a store connected through a Dev Dashboard app
+ * (client credentials: client ID + secret give a token that lasts 24 hours; we fetch a new one when needed).
+ *
+ * Order fields used here were checked against Shopify's Admin GraphQL schema.
+ * Needed app scopes: read_orders (and read_all_orders for orders older than 60 days),
+ * read_products, read_merchant_managed_fulfillment_orders, write_merchant_managed_fulfillment_orders.
+ * Customer name, phone and address also need "Protected customer data" access approved in the Dev Dashboard.
+ */
+class ShopifyClient
+{
+    private array $config;
+
+    public function __construct(private int $integrationId, ?array $config = null)
+    {
+        $this->config = $config ?? Integrations::config($integrationId);
+    }
+
+    public function id(): int
+    {
+        return $this->integrationId;
+    }
+
+    public function config(string $key, string $default = ''): string
+    {
+        $value = $this->config[$key] ?? '';
+
+        return $value !== '' ? (string) $value : $default;
+    }
+
+    private function shop(): string
+    {
+        return $this->config('shop_domain');
+    }
+
+    private function token(bool $forceNew = false): string
+    {
+        $token = $this->config('token');
+
+        if (!$forceNew && $token !== '' && (int) ($this->config['token_expires_at'] ?? 0) > time() + 300) {
+            return $token;
+        }
+
+        $secret   = $this->config('client_secret');
+        $response = HttpClient::request('POST', 'https://' . $this->shop() . '/admin/oauth/access_token', [
+            'form'           => ['grant_type' => 'client_credentials', 'client_id' => $this->config('client_id'), 'client_secret' => $secret],
+            'provider'       => 'shopify',
+            'integration_id' => $this->integrationId,
+            'redact'         => [$secret],
+        ]);
+
+        $json = $response['json'] ?? [];
+
+        if ($response['status'] !== 200 || empty($json['access_token'])) {
+            $reason = $json['error_description'] ?? $json['error'] ?? ($response['error'] ?? 'HTTP ' . $response['status']);
+            $hint   = str_contains((string) $reason, 'shop_not_permitted') ? ' (The app and the store must belong to the same Dev Dashboard organisation.)' : '';
+
+            throw new RuntimeException('Shopify did not give a token: ' . $reason . $hint);
+        }
+
+        $this->config['token']            = $json['access_token'];
+        $this->config['token_expires_at'] = time() + (int) ($json['expires_in'] ?? 86399);
+        Integrations::saveConfig($this->integrationId, $this->config);
+
+        return $this->config['token'];
+    }
+
+    /** Runs a GraphQL query or mutation and returns its "data". Retries when Shopify says THROTTLED. */
+    public function graphql(string $query, array $variables = []): array
+    {
+        $refreshed = false;
+
+        for ($attempt = 0; $attempt < 4; $attempt++) {
+            $token    = $this->token();
+            $response = HttpClient::request(
+                'POST',
+                'https://' . $this->shop() . '/admin/api/' . $this->config('api_version', '2026-10') . '/graphql.json',
+                [
+                    'headers'        => ['X-Shopify-Access-Token: ' . $token],
+                    'json'           => ['query' => $query, 'variables' => (object) $variables],
+                    'provider'       => 'shopify',
+                    'integration_id' => $this->integrationId,
+                    'redact'         => [$token],
+                ]
+            );
+
+            if ($response['status'] === 401 && !$refreshed) {
+                $refreshed = true;
+                $this->token(true);
+                continue;
+            }
+
+            $json = $response['json'] ?? null;
+
+            if ($json === null) {
+                throw new RuntimeException('Shopify answered HTTP ' . $response['status'] . ($response['error'] ? ': ' . $response['error'] : '.'));
+            }
+
+            $errors = $json['errors'] ?? [];
+
+            if ($errors) {
+                $throttled = false;
+                foreach ((array) $errors as $error) {
+                    if (($error['extensions']['code'] ?? '') === 'THROTTLED') {
+                        $throttled = true;
+                    }
+                }
+
+                if ($throttled && $attempt < 3) {
+                    if (HttpClient::$sleep) {
+                        sleep(2);
+                    }
+                    continue;
+                }
+
+                $first = is_array($errors) ? ($errors[0]['message'] ?? json_encode($errors)) : (string) $errors;
+                throw new RuntimeException('Shopify: ' . $first);
+            }
+
+            return $json['data'] ?? [];
+        }
+
+        throw new RuntimeException('Shopify is busy (throttled). Try again in a minute.');
+    }
+
+    /** @return array{0: bool, 1: string} */
+    public function testConnection(): array
+    {
+        $data = $this->graphql('{ shop { name myshopifyDomain } }');
+        $name = $data['shop']['name'] ?? '';
+
+        if ($name === '') {
+            return [false, 'Connected, but the shop name could not be read.'];
+        }
+
+        // Also try reading one order so a missing scope or missing customer-data approval shows up now
+        try {
+            $this->graphql('{ orders(first: 1) { edges { node { id name shippingAddress { name phone } } } } }');
+        } catch (RuntimeException $exception) {
+            return [false, 'Connected to ' . $name . ', but orders could not be read: ' . $exception->getMessage()];
+        }
+
+        return [true, 'Connected to ' . $name . ' and orders can be read.'];
+    }
+
+    private const ORDER_QUERY = <<<'GQL'
+query ($after: String, $search: String) {
+  orders(first: 10, after: $after, query: $search, sortKey: UPDATED_AT) {
+    pageInfo { hasNextPage endCursor }
+    edges { node {
+      id legacyResourceId name createdAt updatedAt cancelledAt test
+      displayFinancialStatus displayFulfillmentStatus
+      email phone note taxesIncluded paymentGatewayNames
+      subtotalPriceSet { shopMoney { amount } }
+      totalDiscountsSet { shopMoney { amount } }
+      totalShippingPriceSet { shopMoney { amount } }
+      totalTaxSet { shopMoney { amount } }
+      totalPriceSet { shopMoney { amount } }
+      shippingAddress { name phone address1 address2 city province provinceCode zip }
+      billingAddress { name phone address1 address2 city province provinceCode zip }
+      customer { firstName lastName email phone }
+      lineItems(first: 50) { edges { node {
+        title variantTitle sku quantity
+        originalUnitPriceSet { shopMoney { amount } }
+      } } }
+    } }
+  }
+}
+GQL;
+
+    /**
+     * Orders changed since a time, oldest change first, already converted to OrderPilot's shape.
+     *
+     * @return Generator<array>
+     */
+    public function fetchOrders(string $sinceIso): Generator
+    {
+        $after = null;
+
+        do {
+            $data  = $this->graphql(self::ORDER_QUERY, ['after' => $after, 'search' => "updated_at:>='" . $sinceIso . "'"]);
+            $block = $data['orders'] ?? ['edges' => [], 'pageInfo' => ['hasNextPage' => false]];
+
+            foreach ($block['edges'] as $edge) {
+                if (empty($edge['node']['test'])) {
+                    yield self::normalise($edge['node'], $this->config('cod_gateways', 'cash on delivery,cod'));
+                }
+            }
+
+            $after = $block['pageInfo']['endCursor'] ?? null;
+        } while (!empty($block['pageInfo']['hasNextPage']) && $after);
+    }
+
+    public static function normalise(array $node, string $codGateways): array
+    {
+        $amount = fn (?array $bag): float => (float) ($bag['shopMoney']['amount'] ?? 0);
+
+        $shipping = $node['shippingAddress'] ?? $node['billingAddress'] ?? [];
+        $customer = $node['customer'] ?? [];
+        $person   = trim(($customer['firstName'] ?? '') . ' ' . ($customer['lastName'] ?? ''));
+        $phone    = $shipping['phone'] ?? $node['phone'] ?? $customer['phone'] ?? '';
+
+        $items = [];
+        $gross = 0.0;
+        foreach ($node['lineItems']['edges'] ?? [] as $edge) {
+            $line  = $edge['node'];
+            $price = $amount($line['originalUnitPriceSet'] ?? null);
+            $gross += $price * (int) $line['quantity'];
+            $items[] = [
+                'title'      => trim($line['title'] . (!empty($line['variantTitle']) && $line['variantTitle'] !== 'Default Title' ? ' - ' . $line['variantTitle'] : '')),
+                'sku'        => trim((string) ($line['sku'] ?? '')),
+                'quantity'   => (int) $line['quantity'],
+                'unit_price' => $price,
+            ];
+        }
+
+        $subtotalAfterDiscount = isset($node['subtotalPriceSet']) ? $amount($node['subtotalPriceSet']) : $gross - $amount($node['totalDiscountsSet'] ?? null);
+
+        $gateways = strtolower(implode(' ', $node['paymentGatewayNames'] ?? []));
+        $isCod    = false;
+        foreach (array_filter(array_map('trim', explode(',', strtolower($codGateways)))) as $needle) {
+            if ($needle !== '' && str_contains($gateways, $needle)) {
+                $isCod = true;
+            }
+        }
+
+        $state = trim((string) ($shipping['province'] ?? '')) ?: IndiaStates::name($shipping['provinceCode'] ?? '');
+
+        return [
+            'external_id'    => (string) $node['legacyResourceId'],
+            'reference'      => (string) $node['name'],
+            'created_at'     => date('Y-m-d H:i:s', strtotime($node['createdAt'])),
+            'cancelled'      => !empty($node['cancelledAt']),
+            'fulfilled'      => ($node['displayFulfillmentStatus'] ?? '') === 'FULFILLED',
+            'payment_method' => $isCod ? 'cod' : 'prepaid',
+            'paid'           => in_array($node['displayFinancialStatus'] ?? '', ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'], true),
+            'customer'       => ['name' => $shipping['name'] ?? $person, 'phone' => $phone, 'email' => $node['email'] ?? $customer['email'] ?? ''],
+            'shipping'       => [
+                'name'    => ($shipping['name'] ?? '') ?: $person,
+                'phone'   => $phone,
+                'address' => trim(($shipping['address1'] ?? '') . (!empty($shipping['address2']) ? ', ' . $shipping['address2'] : '')),
+                'city'    => $shipping['city'] ?? '',
+                'state'   => $state,
+                'pincode' => preg_replace('/\s+/', '', (string) ($shipping['zip'] ?? '')),
+            ],
+            'items'          => $items,
+            'discount'       => max(0.0, round($gross - $subtotalAfterDiscount, 2)),
+            'shipping_charge'=> $amount($node['totalShippingPriceSet'] ?? null),
+            'tax'            => $amount($node['totalTaxSet'] ?? null),
+            'taxes_included' => !empty($node['taxesIncluded']),
+            'total'          => $amount($node['totalPriceSet'] ?? null),
+            'note'           => (string) ($node['note'] ?? ''),
+        ];
+    }
+
+    /**
+     * Marks the store order fulfilled with tracking.
+     *
+     * @return array{0: bool, 1: string}
+     */
+    public function fulfil(string $externalOrderId, string $awb, string $company, string $trackingUrl): array
+    {
+        $data = $this->graphql(
+            'query ($id: ID!) { order(id: $id) { fulfillmentOrders(first: 20) { edges { node { id status } } } } }',
+            ['id' => 'gid://shopify/Order/' . $externalOrderId]
+        );
+
+        $open = [];
+        foreach ($data['order']['fulfillmentOrders']['edges'] ?? [] as $edge) {
+            if (in_array($edge['node']['status'], ['OPEN', 'IN_PROGRESS'], true)) {
+                $open[] = ['fulfillmentOrderId' => $edge['node']['id']];
+            }
+        }
+
+        if (!$open) {
+            return [true, 'Nothing left to fulfil in Shopify.'];
+        }
+
+        $result = $this->graphql(
+            'mutation ($fulfillment: FulfillmentInput!) {
+               fulfillmentCreate(fulfillment: $fulfillment) { fulfillment { id } userErrors { field message } }
+             }',
+            ['fulfillment' => [
+                'notifyCustomer'              => true,
+                'trackingInfo'                => ['company' => $company, 'number' => $awb, 'url' => $trackingUrl],
+                'lineItemsByFulfillmentOrder' => $open,
+            ]]
+        );
+
+        $errors = $result['fulfillmentCreate']['userErrors'] ?? [];
+
+        if ($errors) {
+            return [false, 'Shopify: ' . implode('; ', array_column($errors, 'message'))];
+        }
+
+        return [true, 'Fulfilled in Shopify.'];
+    }
+}

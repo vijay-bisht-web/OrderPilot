@@ -24,11 +24,12 @@ class OrderService
 
         $db->prepare(
             'INSERT INTO orders (order_number, customer_id, shipping_name, shipping_phone,
-                shipping_address, shipping_city, shipping_state, shipping_pincode)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                shipping_address, shipping_city, shipping_state, shipping_pincode, prices_include_gst)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             uniqid('TMP-'), $customer['id'], $customer['name'], $customer['phone'],
             $customer['address'], $customer['city'], $customer['state'], $customer['pincode'],
+            $pricesIncludeGst ? 1 : 0,
         ]);
         $orderId = (int) $db->lastInsertId();
 
@@ -99,10 +100,16 @@ class OrderService
     }
 
     /**
-     * Moves an order to a new status and records the matching date
-     * (dispatch, delivered or RTO). Cancelling or returning puts the stock back.
+     * Moves an order to a new status and records the matching date (dispatch, delivered or RTO).
+     *
+     * Options: courier (true when the courier's tracking caused the change, so manual guards are skipped),
+     * at (date and time of the event, default now), note (saved in the status history).
+     *
+     * Stock rules: cancelling always puts stock back. Returning an order that was never delivered while
+     * a courier shipment exists starts the RTO flow instead: stock goes back only when you confirm the
+     * parcel arrived (markRtoReceived). Returning a delivered order, or one with no shipment, restocks at once.
      */
-    public static function changeStatus(PDO $db, int $orderId, string $newStatus): void
+    public static function changeStatus(PDO $db, int $orderId, string $newStatus, array $opts = []): void
     {
         if (!in_array($newStatus, self::STATUSES, true)) {
             throw new InvalidArgumentException('Unknown status.');
@@ -124,37 +131,115 @@ class OrderService
             throw new InvalidArgumentException('A ' . $oldStatus . ' order cannot be changed.');
         }
 
-        $dates = match ($newStatus) {
-            'shipped'   => ', dispatched_at = COALESCE(dispatched_at, NOW())',
-            'delivered' => ', dispatched_at = COALESCE(dispatched_at, NOW()), delivered_at = NOW()',
-            'returned'  => ', rto_at = NOW()',
-            default     => '',
-        };
+        $courier = !empty($opts['courier']);
+        $at      = $opts['at'] ?? date('Y-m-d H:i:s');
+
+        if ($newStatus === 'cancelled' && !$courier && self::hasActiveShipment($db, $orderId)) {
+            throw new InvalidArgumentException('This order has an active shipment. Cancel the shipment first.');
+        }
+
+        $sets   = ['status = ?'];
+        $params = [$newStatus];
+
+        if ($newStatus === 'shipped') {
+            $sets[] = 'dispatched_at = COALESCE(dispatched_at, ?)';
+            $params[] = $at;
+        } elseif ($newStatus === 'delivered') {
+            $sets[] = 'dispatched_at = COALESCE(dispatched_at, ?)';
+            $sets[] = 'delivered_at = ?';
+            array_push($params, $at, $at);
+        } elseif ($newStatus === 'returned') {
+            $sets[] = 'rto_at = ?';
+            $params[] = $at;
+        }
 
         // Moving back from delivered (a mistake) clears the delivered date
         if ($oldStatus === 'delivered' && $newStatus !== 'returned') {
-            $dates .= ', delivered_at = NULL';
+            $sets[] = 'delivered_at = NULL';
         }
 
-        $db->prepare('UPDATE orders SET status = ?' . $dates . ' WHERE id = ?')->execute([$newStatus, $orderId]);
+        $params[] = $orderId;
+        $db->prepare('UPDATE orders SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($params);
 
-        if (in_array($newStatus, ['cancelled', 'returned'], true)) {
-            $items   = $db->prepare('SELECT variant_id, quantity FROM order_items WHERE order_id = ? AND variant_id IS NOT NULL');
-            $restock = $db->prepare('UPDATE product_variants SET stock = stock + ? WHERE id = ?');
-            $items->execute([$orderId]);
+        if ($newStatus === 'cancelled') {
+            self::restock($db, $orderId);
+        }
 
-            foreach ($items->fetchAll() as $item) {
-                $restock->execute([$item['quantity'], $item['variant_id']]);
+        if ($newStatus === 'returned') {
+            $shipment = self::latestShipment($db, $orderId);
+            $viaRto   = $oldStatus !== 'delivered' && $shipment && $shipment['cancelled_at'] === null;
+
+            if ($viaRto) {
+                if ($shipment['rto_status'] === 'none') {
+                    $db->prepare("UPDATE shipments SET rto_status = 'initiated' WHERE id = ?")->execute([$shipment['id']]);
+                }
+            } else {
+                self::restock($db, $orderId);
             }
         }
 
         // Cash on delivery is collected when the parcel is delivered
         if ($newStatus === 'delivered') {
-            $db->prepare("UPDATE payments SET status = 'paid', paid_at = NOW()
-                          WHERE order_id = ? AND method = 'cod' AND status = 'pending'")->execute([$orderId]);
+            $db->prepare("UPDATE payments SET status = 'paid', paid_at = ?
+                          WHERE order_id = ? AND method = 'cod' AND status = 'pending'")->execute([$at, $orderId]);
         }
 
-        $db->prepare('INSERT INTO order_status_history (order_id, old_status, new_status, changed_by) VALUES (?, ?, ?, ?)')
-           ->execute([$orderId, $oldStatus, $newStatus, $_SESSION['admin_id'] ?? null]);
+        $db->prepare('INSERT INTO order_status_history (order_id, old_status, new_status, changed_by, note) VALUES (?, ?, ?, ?, ?)')
+           ->execute([$orderId, $oldStatus, $newStatus, $_SESSION['admin_id'] ?? null, $opts['note'] ?? null]);
+    }
+
+    /** Puts every item of the order back into stock. */
+    public static function restock(PDO $db, int $orderId): void
+    {
+        $items   = $db->prepare('SELECT variant_id, quantity FROM order_items WHERE order_id = ? AND variant_id IS NOT NULL');
+        $restock = $db->prepare('UPDATE product_variants SET stock = stock + ? WHERE id = ?');
+        $items->execute([$orderId]);
+
+        foreach ($items->fetchAll() as $item) {
+            $restock->execute([$item['quantity'], $item['variant_id']]);
+        }
+    }
+
+    /** The newest shipment of an order (cancelled ones included), or null. */
+    public static function latestShipment(PDO $db, int $orderId): ?array
+    {
+        $statement = $db->prepare('SELECT * FROM shipments WHERE order_id = ? ORDER BY id DESC LIMIT 1');
+        $statement->execute([$orderId]);
+
+        return $statement->fetch() ?: null;
+    }
+
+    /** True while a shipment exists that is not cancelled, delivered or on its way back. */
+    public static function hasActiveShipment(PDO $db, int $orderId): bool
+    {
+        $statement = $db->prepare(
+            "SELECT COUNT(*) FROM shipments WHERE order_id = ? AND cancelled_at IS NULL AND delivered_at IS NULL AND rto_status = 'none'"
+        );
+        $statement->execute([$orderId]);
+
+        return (int) $statement->fetchColumn() > 0;
+    }
+
+    /**
+     * You confirm that a returned parcel is physically back: stock is restored, once only.
+     * Returns false if it was already confirmed or is not in the RTO flow.
+     */
+    public static function markRtoReceived(PDO $db, int $shipmentId): bool
+    {
+        $statement = $db->prepare('SELECT * FROM shipments WHERE id = ? FOR UPDATE');
+        $statement->execute([$shipmentId]);
+        $shipment = $statement->fetch();
+
+        if (!$shipment || !in_array($shipment['rto_status'], ['initiated', 'in_transit'], true)) {
+            return false;
+        }
+
+        $db->prepare("UPDATE shipments SET rto_status = 'received', rto_received_at = NOW() WHERE id = ?")->execute([$shipmentId]);
+        self::restock($db, (int) $shipment['order_id']);
+
+        $db->prepare('INSERT INTO order_status_history (order_id, old_status, new_status, changed_by, note) VALUES (?, ?, ?, ?, ?)')
+           ->execute([$shipment['order_id'], 'returned', 'returned', $_SESSION['admin_id'] ?? null, 'RTO parcel received, stock restored']);
+
+        return true;
     }
 }

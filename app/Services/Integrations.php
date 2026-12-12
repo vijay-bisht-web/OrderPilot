@@ -1,0 +1,190 @@
+<?php
+
+/**
+ * Saved connections to Delhivery, Shopify and WooCommerce.
+ * Each connection's settings are stored as JSON, encrypted with APP_KEY.
+ */
+class Integrations
+{
+    /** What each provider needs. secret = hidden on screen and kept when left blank. */
+    public const PROVIDERS = [
+        'delhivery' => [
+            'title'  => 'Delhivery',
+            'fields' => [
+                'environment'          => ['label' => 'Environment', 'type' => 'select', 'options' => ['staging' => 'Staging (testing)', 'production' => 'Production (live)'], 'default' => 'staging'],
+                'api_token'            => ['label' => 'API token', 'secret' => true, 'help' => 'From the Delhivery client panel / developer portal.'],
+                'client_name'          => ['label' => 'Client name', 'help' => 'Your registered client name at Delhivery.'],
+                'pickup_location'      => ['label' => 'Pickup location name', 'help' => 'Exactly as registered at Delhivery. It is case-sensitive.'],
+                'seller_name'          => ['label' => 'Seller name', 'default' => 'BabyZone'],
+                'seller_address'       => ['label' => 'Seller address'],
+                'return_name'          => ['label' => 'Return name', 'default' => 'BabyZone'],
+                'return_address'       => ['label' => 'Return address'],
+                'return_pin'           => ['label' => 'Return pincode'],
+                'return_city'          => ['label' => 'Return city'],
+                'return_state'         => ['label' => 'Return state'],
+                'return_phone'         => ['label' => 'Return phone'],
+                'default_weight_grams' => ['label' => 'Default parcel weight (grams)', 'default' => '500'],
+                'shipping_mode'        => ['label' => 'Shipping mode', 'type' => 'select', 'options' => ['Surface' => 'Surface', 'Express' => 'Express'], 'default' => 'Surface'],
+                'create_format'        => ['label' => 'Create-order format', 'type' => 'select', 'options' => ['form' => 'format=json&data=... (documented)', 'json' => 'Plain JSON body'], 'default' => 'form', 'help' => 'Leave as the first option unless Delhivery support tells you otherwise.'],
+                'hsn_code'             => ['label' => 'Default HSN code', 'default' => '6111'],
+                'tracking_url'         => ['label' => 'Tracking page link', 'default' => 'https://www.delhivery.com/track/package/{awb}', 'help' => '{awb} is replaced by the AWB number.'],
+            ],
+            'required' => ['api_token', 'pickup_location'],
+        ],
+        'shopify' => [
+            'title'  => 'Shopify',
+            'fields' => [
+                'shop_domain'   => ['label' => 'Store domain', 'help' => 'Like yourstore.myshopify.com'],
+                'client_id'     => ['label' => 'Client ID'],
+                'client_secret' => ['label' => 'Client secret', 'secret' => true, 'help' => 'Also used to check webhook signatures.'],
+                'api_version'   => ['label' => 'API version', 'default' => '2026-10'],
+                'sync_days_back'=> ['label' => 'First sync: days back', 'default' => '30'],
+                'cod_gateways'  => ['label' => 'COD payment names', 'default' => 'cash on delivery,cod', 'help' => 'Orders paid with these gateways are treated as COD. Comma separated.'],
+            ],
+            'required' => ['shop_domain', 'client_id', 'client_secret'],
+        ],
+        'woocommerce' => [
+            'title'  => 'WooCommerce',
+            'fields' => [
+                'site_url'        => ['label' => 'Site URL', 'help' => 'Like https://shop.example.com (https is required)'],
+                'consumer_key'    => ['label' => 'Consumer key'],
+                'consumer_secret' => ['label' => 'Consumer secret', 'secret' => true],
+                'webhook_secret'  => ['label' => 'Webhook secret', 'secret' => true, 'help' => 'Optional. The secret you set on the WooCommerce webhook.'],
+                'sync_days_back'  => ['label' => 'First sync: days back', 'default' => '30'],
+                'import_statuses' => ['label' => 'Import order statuses', 'default' => 'processing,on-hold', 'help' => 'Comma separated WooCommerce statuses to import.'],
+            ],
+            'required' => ['site_url', 'consumer_key', 'consumer_secret'],
+        ],
+    ];
+
+    public static function all(): array
+    {
+        return getConnection()->query('SELECT id, provider, label, is_active, last_synced_at, last_status FROM integrations ORDER BY provider, id')->fetchAll();
+    }
+
+    public static function row(int $id): ?array
+    {
+        $statement = getConnection()->prepare('SELECT * FROM integrations WHERE id = ?');
+        $statement->execute([$id]);
+
+        return $statement->fetch() ?: null;
+    }
+
+    /** Decrypted settings for one connection. */
+    public static function config(int $id): array
+    {
+        $row = self::row($id);
+
+        if (!$row) {
+            return [];
+        }
+
+        return json_decode(Crypto::decrypt($row['config_encrypted']), true) ?: [];
+    }
+
+    /** First active connection of a provider, as [id, row, config], or null. */
+    public static function active(string $provider): ?array
+    {
+        $statement = getConnection()->prepare('SELECT * FROM integrations WHERE provider = ? AND is_active = 1 ORDER BY id LIMIT 1');
+        $statement->execute([$provider]);
+        $row = $statement->fetch();
+
+        if (!$row) {
+            return null;
+        }
+
+        return ['id' => (int) $row['id'], 'row' => $row, 'config' => json_decode(Crypto::decrypt($row['config_encrypted']), true) ?: []];
+    }
+
+    public static function activeOfProvider(string $provider): array
+    {
+        $statement = getConnection()->prepare('SELECT id FROM integrations WHERE provider = ? AND is_active = 1 ORDER BY id');
+        $statement->execute([$provider]);
+
+        return $statement->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    public static function saveConfig(int $id, array $config): void
+    {
+        getConnection()->prepare('UPDATE integrations SET config_encrypted = ? WHERE id = ?')
+            ->execute([Crypto::encrypt(json_encode($config)), $id]);
+    }
+
+    /**
+     * Creates or updates a connection from submitted form values.
+     * A secret left blank keeps the saved one. Returns [id, error].
+     */
+    public static function save(?int $id, string $provider, string $label, array $input, bool $active): array
+    {
+        $definition = self::PROVIDERS[$provider] ?? null;
+
+        if (!$definition) {
+            return [0, 'Unknown provider.'];
+        }
+
+        $old    = $id ? self::config($id) : [];
+        $config = $old; // keeps hidden values such as a cached Shopify token
+
+        foreach ($definition['fields'] as $name => $field) {
+            $value = trim((string) ($input[$name] ?? ''));
+
+            if (!empty($field['secret']) && $value === '') {
+                continue; // keep the saved secret
+            }
+
+            $config[$name] = $value !== '' ? $value : ($field['default'] ?? '');
+        }
+
+        foreach ($definition['required'] as $name) {
+            if (($config[$name] ?? '') === '') {
+                return [0, $definition['fields'][$name]['label'] . ' is required.'];
+            }
+        }
+
+        if ($provider === 'shopify') {
+            $domain = strtolower(preg_replace('#^https?://#', '', rtrim($config['shop_domain'], '/')));
+
+            if (!preg_match('/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/', $domain)) {
+                return [0, 'Store domain must look like yourstore.myshopify.com'];
+            }
+
+            if ($domain !== ($old['shop_domain'] ?? null)) {
+                unset($config['token'], $config['token_expires_at']);
+            }
+
+            $config['shop_domain'] = $domain;
+        }
+
+        if ($provider === 'woocommerce') {
+            $config['site_url'] = rtrim($config['site_url'], '/');
+
+            if (!preg_match('#^https://[^/\s]+#i', $config['site_url'])) {
+                return [0, 'Site URL must start with https://'];
+            }
+        }
+
+        $label = $label !== '' ? mb_substr($label, 0, 100) : $definition['title'];
+        $db    = getConnection();
+
+        if ($id) {
+            $db->prepare('UPDATE integrations SET label = ?, config_encrypted = ?, is_active = ? WHERE id = ? AND provider = ?')
+               ->execute([$label, Crypto::encrypt(json_encode($config)), $active ? 1 : 0, $id, $provider]);
+        } else {
+            $db->prepare('INSERT INTO integrations (provider, label, config_encrypted, is_active) VALUES (?, ?, ?, ?)')
+               ->execute([$provider, $label, Crypto::encrypt(json_encode($config)), $active ? 1 : 0]);
+            $id = (int) $db->lastInsertId();
+        }
+
+        return [$id, ''];
+    }
+
+    public static function setStatus(int $id, string $message): void
+    {
+        getConnection()->prepare('UPDATE integrations SET last_status = ? WHERE id = ?')->execute([mb_substr($message, 0, 255), $id]);
+    }
+
+    public static function delete(int $id): void
+    {
+        getConnection()->prepare('DELETE FROM integrations WHERE id = ?')->execute([$id]);
+    }
+}

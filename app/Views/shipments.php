@@ -1,0 +1,95 @@
+<?php $back = $_SERVER['REQUEST_URI']; ?>
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h4 mb-0">Shipments</h1>
+    <form method="post" action="/shipments/track" class="m-0">
+        <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+        <input type="hidden" name="back" value="<?= e($back) ?>">
+        <button class="btn btn-outline-primary btn-sm">Refresh tracking (all moving shipments)</button>
+    </form>
+</div>
+
+<?php if (!$delhivery): ?>
+    <div class="alert alert-warning">Delhivery is not connected yet. Add it under <a href="/settings">Settings</a>.</div>
+<?php endif; ?>
+
+<form method="get" class="row g-2 mb-3">
+    <div class="col-md-4"><input name="q" class="form-control" placeholder="AWB, order, name or phone" value="<?= e($q) ?>"></div>
+    <div class="col-md-3">
+        <select name="filter" class="form-select">
+            <?php foreach (['' => 'All shipments', 'new' => 'Waiting for pickup', 'transit' => 'In transit', 'delivered' => 'Delivered', 'rto' => 'RTO (returning)', 'cancelled' => 'Cancelled'] as $value => $label): ?>
+                <option value="<?= $value ?>" <?= $filter === $value ? 'selected' : '' ?>><?= $label ?></option>
+            <?php endforeach; ?>
+        </select>
+    </div>
+    <div class="col-auto"><button class="btn btn-primary">Filter</button></div>
+</form>
+
+<form method="get" action="/shipments/label" target="_blank" id="labelForm">
+    <input type="hidden" name="ids" id="labelIds">
+</form>
+
+<table class="table table-bordered bg-white align-middle small">
+    <tr>
+        <th><input type="checkbox" onclick="document.querySelectorAll('.pick').forEach(c => c.checked = this.checked)"></th>
+        <th>AWB</th><th>Order</th><th>Customer</th><th>Payment</th><th>Status</th><th>Last update</th><th></th>
+    </tr>
+    <?php foreach ($shipments as $s): ?>
+        <?php $active = $s['cancelled_at'] === null && $s['delivered_at'] === null && $s['rto_status'] === 'none'; ?>
+        <tr>
+            <td><input type="checkbox" class="pick" value="<?= $s['id'] ?>"></td>
+            <td><a href="<?= e(str_replace('{awb}', rawurlencode((string) $s['awb_number']), $trackUrl)) ?>" target="_blank" rel="noopener"><?= e($s['awb_number']) ?></a></td>
+            <td><a href="/orders/view?id=<?= $s['order_id'] ?>"><?= e($s['order_number']) ?></a></td>
+            <td><?= e($s['shipping_name']) ?><br><span class="text-muted"><?= e($s['shipping_city']) ?>, <?= e($s['shipping_state']) ?></span></td>
+            <td><?= $s['payment_method'] === 'cod' ? 'COD ' . e(money($s['total'])) : 'Prepaid' ?></td>
+            <td>
+                <?= e($s['status']) ?>
+                <?php if ($s['rto_status'] !== 'none'): ?><span class="badge text-bg-danger">RTO <?= e($s['rto_status']) ?></span><?php endif; ?>
+                <?php if ($s['cancelled_at']): ?><span class="badge text-bg-secondary">cancelled</span><?php endif; ?>
+            </td>
+            <td><?= e($s['last_location'] ?? '') ?><br><span class="text-muted"><?= e($s['last_scan_at'] ?? 'not tracked yet') ?></span></td>
+            <td class="text-nowrap">
+                <form method="post" action="/shipments/track" class="d-inline">
+                    <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                    <input type="hidden" name="id" value="<?= $s['id'] ?>">
+                    <input type="hidden" name="back" value="<?= e($back) ?>">
+                    <button class="btn btn-sm btn-outline-secondary">Track</button>
+                </form>
+                <?php if ($active): ?>
+                    <form method="post" action="/shipments/cancel" class="d-inline" onsubmit="return confirm('Cancel this shipment at Delhivery?')">
+                        <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                        <input type="hidden" name="id" value="<?= $s['id'] ?>">
+                        <input type="hidden" name="back" value="<?= e($back) ?>">
+                        <button class="btn btn-sm btn-outline-danger">Cancel</button>
+                    </form>
+                <?php endif; ?>
+            </td>
+        </tr>
+    <?php endforeach; ?>
+    <?php if (!$shipments): ?><tr><td colspan="8" class="text-muted">No shipments found.</td></tr><?php endif; ?>
+</table>
+
+<?php require __DIR__ . '/partials/pager.php'; ?>
+
+<button class="btn btn-outline-primary btn-sm mb-4" onclick="printLabels()">Print selected labels</button>
+
+<div class="card" style="max-width: 560px;">
+    <div class="card-body">
+        <h2 class="h6">Request a pickup</h2>
+        <form method="post" action="/shipments/pickup" class="row g-2">
+            <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+            <div class="col-4"><input type="date" name="date" class="form-control" value="<?= date('Y-m-d') ?>" min="<?= date('Y-m-d') ?>" required></div>
+            <div class="col-3"><input type="time" name="time" class="form-control" value="15:00" required></div>
+            <div class="col-3"><input type="number" name="packages" class="form-control" min="1" value="1" required></div>
+            <div class="col-2"><button class="btn btn-primary w-100">Request</button></div>
+        </form>
+        <div class="form-text">Date, time and number of parcels for Delhivery to collect from your pickup location.</div>
+    </div>
+</div>
+
+<script>
+function printLabels() {
+    const ids = [...document.querySelectorAll('.pick:checked')].map(c => c.value);
+    if (!ids.length) { alert('Tick at least one shipment.'); return; }
+    window.open('/shipments/label?ids=' + ids.join(','), '_blank');
+}
+</script>

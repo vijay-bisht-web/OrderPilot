@@ -1,0 +1,389 @@
+<?php
+
+/**
+ * Automated checks for the parts that handle money, stock and outside services.
+ * Uses fake answers instead of the real Delhivery/Shopify/WooCommerce, and a separate TEST database.
+ *
+ * One-time:  create an empty database named orderpilot_test in phpMyAdmin.
+ * Run:       set DB_NAME=orderpilot_test   then   C:\xampp\php\php.exe tests\run.php
+ *            (PowerShell:  $env:DB_NAME="orderpilot_test"; C:\xampp\php\php.exe tests\run.php)
+ *
+ * It refuses to run on any database whose name does not end in _test, because it empties the tables.
+ */
+
+if (PHP_SAPI !== 'cli') {
+    exit('Run this from the terminal only.');
+}
+
+require __DIR__ . '/../app/bootstrap.php';
+
+if (!str_ends_with((string) env('DB_NAME'), '_test')) {
+    exit("Refusing to run: DB_NAME must end with _test (it is '" . env('DB_NAME') . "'). The tests empty all tables.\n");
+}
+
+putenv('APP_KEY=base64:' . base64_encode(random_bytes(32)));
+putenv('DELHIVERY_BASE_URL=http://fake.test');   // proves the testing override works; real addresses are checked below
+HttpClient::$sleep = false;
+
+$db = getConnection();
+$db->exec('SET FOREIGN_KEY_CHECKS = 0');
+foreach ($db->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $table) {
+    $db->exec("DROP TABLE `$table`");
+}
+$db->exec('SET FOREIGN_KEY_CHECKS = 1');
+$db->exec(file_get_contents(__DIR__ . '/../database/schema.sql'));
+$db->exec("INSERT INTO admins (name, email, password_hash) VALUES ('T', 't@t.com', 'x')");
+
+$passed = $failed = 0;
+
+function check(string $name, bool $condition, string $detail = ''): void
+{
+    global $passed, $failed;
+
+    if ($condition) {
+        $passed++;
+        return;
+    }
+
+    $failed++;
+    echo "FAIL: $name $detail\n";
+}
+
+function throws(callable $fn, string $contains): bool
+{
+    try {
+        $fn();
+    } catch (Throwable $exception) {
+        return str_contains($exception->getMessage(), $contains);
+    }
+
+    return false;
+}
+
+function scalar(string $sql, array $params = []): mixed
+{
+    $statement = getConnection()->prepare($sql);
+    $statement->execute($params);
+
+    return $statement->fetchColumn();
+}
+
+function addProduct(string $sku, float $price, int $stock, float $gst = 0): int
+{
+    $db = getConnection();
+    $db->prepare('INSERT INTO products (name) VALUES (?)')->execute(['Item ' . $sku]);
+    $db->prepare('INSERT INTO product_variants (product_id, sku, price, gst_percent, stock) VALUES (?, ?, ?, ?, ?)')
+       ->execute([$db->lastInsertId(), $sku, $price, $gst, $stock]);
+
+    return (int) $db->lastInsertId();
+}
+
+function addCustomer(string $phone = '9000000001'): array
+{
+    $db = getConnection();
+    $db->prepare("INSERT INTO customers (name, phone, address, city, state, pincode) VALUES ('Test', ?, 'Street 1', 'Ludhiana', 'Punjab', '141007')")->execute([$phone]);
+
+    return $db->query('SELECT * FROM customers WHERE id = ' . (int) $db->lastInsertId())->fetch();
+}
+
+function stockOf(int $variantId): int
+{
+    return (int) scalar('SELECT stock FROM product_variants WHERE id = ?', [$variantId]);
+}
+
+// ---------------------------------------------------------------- Crypto
+
+$secret = Crypto::encrypt('token-123');
+check('crypto round trip', Crypto::decrypt($secret) === 'token-123');
+check('crypto output hides text', !str_contains($secret, 'token-123'));
+check('crypto detects tampering', throws(fn () => Crypto::decrypt(substr($secret, 0, -4) . 'AAAA'), 'decrypt'));
+putenv('APP_KEY=base64:' . base64_encode(random_bytes(32)));
+check('crypto fails with another key', throws(fn () => Crypto::decrypt($secret), 'decrypt'));
+
+// ---------------------------------------------------------------- HttpClient logging
+
+check('redact hides token in query', !str_contains(HttpClient::redact('https://x/?token=abc123&a=1'), 'abc123'));
+check('redact hides json secret', !str_contains(HttpClient::redact('{"client_secret":"zzz999"}'), 'zzz999'));
+check('redact hides listed secrets', !str_contains(HttpClient::redact('hello s3cr3tvalue', ['s3cr3tvalue']), 's3cr3tvalue'));
+
+// ---------------------------------------------------------------- OrderService: stock, GST, status
+
+$v1 = addProduct('A-1', 1000, 10, 5);
+$v2 = addProduct('B-1', 500, 10, 0);
+$customer = addCustomer();
+
+$db->beginTransaction();
+$orderId = OrderService::create($db, $customer, [['variant_id' => $v1, 'quantity' => 2], ['variant_id' => $v2, 'quantity' => 1]], 'cod', 70, 250);
+$db->commit();
+$order = $db->query("SELECT * FROM orders WHERE id = $orderId")->fetch();
+// subtotal 2500, discount 250, shipping 70 => 2320. GST inside prices: 2000*5/105 = 95.238 scaled by 2250/2500 = 85.71
+check('order total', (float) $order['total'] === 2320.0, $order['total']);
+check('order GST scaled by discount', (float) $order['gst_amount'] === 85.71, $order['gst_amount']);
+check('stock taken', stockOf($v1) === 8 && stockOf($v2) === 9);
+
+$db->beginTransaction();
+check('not enough stock refused', throws(fn () => OrderService::create($db, $customer, [['variant_id' => $v2, 'quantity' => 50]], 'cod', 0, 0), 'Not enough stock'));
+$db->rollBack();
+
+$db->beginTransaction();
+OrderService::changeStatus($db, $orderId, 'cancelled');
+$db->commit();
+check('cancel restocks', stockOf($v1) === 10 && stockOf($v2) === 10);
+check('cancelled order is locked', throws(function () use ($db, $orderId) { $db->beginTransaction(); OrderService::changeStatus($db, $orderId, 'pending'); }, 'cannot be changed'));
+$db->rollBack();
+
+// returned without a shipment restocks at once; delivered -> returned restocks too
+foreach (['pending', 'delivered'] as $from) {
+    $db->beginTransaction();
+    $id = OrderService::create($db, $customer, [['variant_id' => $v2, 'quantity' => 2]], 'prepaid', 0, 0);
+    if ($from === 'delivered') {
+        OrderService::changeStatus($db, $id, 'delivered');
+    }
+    $before = stockOf($v2);
+    OrderService::changeStatus($db, $id, 'returned');
+    $db->commit();
+    check("return from $from restocks", stockOf($v2) === $before + 2);
+}
+
+// shipment present: cancel guard and RTO flow
+$db->beginTransaction();
+$id = OrderService::create($db, $customer, [['variant_id' => $v2, 'quantity' => 3]], 'cod', 0, 0);
+$db->prepare("INSERT INTO shipments (order_id, awb_number) VALUES (?, 'AWB-T1')")->execute([$id]);
+$shipmentId = (int) $db->lastInsertId();
+$db->commit();
+$before = stockOf($v2);
+
+check('cancel blocked by active shipment', throws(function () use ($db, $id) { $db->beginTransaction(); OrderService::changeStatus($db, $id, 'cancelled'); }, 'Cancel the shipment first'));
+$db->rollBack();
+
+$db->beginTransaction();
+OrderService::changeStatus($db, $id, 'returned');
+$db->commit();
+check('RTO flow: no restock until received', stockOf($v2) === $before && scalar('SELECT rto_status FROM shipments WHERE id = ?', [$shipmentId]) === 'initiated');
+$db->beginTransaction();
+check('markRtoReceived restocks', OrderService::markRtoReceived($db, $shipmentId) === true && stockOf($v2) === $before + 3);
+check('markRtoReceived only once', OrderService::markRtoReceived($db, $shipmentId) === false && stockOf($v2) === $before + 3);
+$db->commit();
+
+// ---------------------------------------------------------------- Delhivery tracking normaliser
+
+$track = DelhiveryClient::normaliseTracking([
+    'AWB' => '123', 'Status' => ['Status' => 'In Transit', 'StatusType' => 'UD', 'StatusCode' => 'X-1', 'StatusLocation' => 'Delhi', 'StatusDateTime' => '2026-12-01T10:00:00', 'Instructions' => 'ok'],
+    'Scans' => [
+        ['ScanDetail' => ['ScanDateTime' => '2026-12-02T10:00:00', 'Scan' => 'Later', 'ScanType' => 'UD', 'ScannedLocation' => 'B']],
+        ['ScanDetail' => ['ScanDateTime' => '2026-12-01T09:00:00', 'Scan' => 'First', 'ScanType' => 'UD', 'ScannedLocation' => 'A']],
+    ],
+]);
+check('tracking fields', $track['status'] === 'In Transit' && $track['type'] === 'UD' && $track['at'] === '2026-12-01 10:00:00');
+check('scans sorted oldest first', $track['scans'][0]['status'] === 'First');
+
+// Delhivery client with fake transport
+$requests = [];
+HttpClient::$fake = function (array $request) use (&$requests) {
+    $requests[] = $request;
+
+    if (str_contains($request['url'], '/api/cmu/create.json')) {
+        return ['status' => 200, 'body' => json_encode(['success' => true, 'packages' => [['status' => 'Success', 'waybill' => 'AWB-FAKE', 'remarks' => ['']]]])];
+    }
+
+    return ['status' => 401, 'body' => '{}'];
+};
+$delhivery = new DelhiveryClient(0, ['api_token' => 'tok-secret', 'pickup_location' => 'Main', 'environment' => 'production']);
+$result    = $delhivery->createShipment(
+    ['shipping_name' => 'A', 'shipping_address' => 'B', 'shipping_pincode' => '141007', 'shipping_city' => 'L', 'shipping_state' => 'P', 'shipping_phone' => '+91 98765-43210', 'total' => 899, 'created_at' => '2026-12-01 10:00:00'],
+    ['reference' => 'OP-1', 'description' => 'x', 'quantity' => 1, 'weight_grams' => 400],
+    'cod'
+);
+check('delhivery create ok', $result['ok'] && $result['awb'] === 'AWB-FAKE');
+check('delhivery sends token header to the configured address', str_starts_with($requests[0]['url'], 'http://fake.test/') && in_array('Authorization: Token tok-secret', $requests[0]['headers'], true));
+check('delhivery real addresses', DelhiveryClient::BASE_URLS['production'] === 'https://track.delhivery.com' && DelhiveryClient::BASE_URLS['staging'] === 'https://staging-express.delhivery.com');
+parse_str($requests[0]['body'], $form);
+$payload = json_decode($form['data'], true);
+check('delhivery payload', $payload['shipments'][0]['phone'] === '9876543210' && $payload['shipments'][0]['cod_amount'] == 899 && $payload['shipments'][0]['payment_mode'] === 'COD');
+check('token never stored in api log', (int) scalar("SELECT COUNT(*) FROM api_logs WHERE request_excerpt LIKE '%tok-secret%' OR url LIKE '%tok-secret%'") === 0);
+check('401 gives clear message', str_contains($delhivery->checkPincode('141007')['error'], 'rejected the API token'));
+HttpClient::$fake = null;
+
+// ---------------------------------------------------------------- Shopify normaliser
+
+$shopifyNode = [
+    'legacyResourceId' => '555', 'name' => '#1001', 'createdAt' => '2026-12-01T10:00:00+05:30', 'cancelledAt' => null, 'test' => false,
+    'displayFinancialStatus' => 'PENDING', 'displayFulfillmentStatus' => 'UNFULFILLED', 'email' => 'a@b.com', 'phone' => null, 'note' => 'Leave at gate',
+    'taxesIncluded' => true, 'paymentGatewayNames' => ['Cash on Delivery (COD)'],
+    'subtotalPriceSet' => ['shopMoney' => ['amount' => '1800.00']], 'totalDiscountsSet' => ['shopMoney' => ['amount' => '200.00']],
+    'totalShippingPriceSet' => ['shopMoney' => ['amount' => '70.00']], 'totalTaxSet' => ['shopMoney' => ['amount' => '85.71']], 'totalPriceSet' => ['shopMoney' => ['amount' => '1870.00']],
+    'shippingAddress' => ['name' => 'Asha K', 'phone' => '+919876500001', 'address1' => 'H 1', 'address2' => 'Gali 2', 'city' => 'Ludhiana', 'province' => 'Punjab', 'provinceCode' => 'PB', 'zip' => '141007'],
+    'customer' => ['firstName' => 'Asha', 'lastName' => 'K', 'email' => 'a@b.com', 'phone' => null],
+    'lineItems' => ['edges' => [['node' => ['title' => 'Romper', 'variantTitle' => 'Blue / 6M', 'sku' => 'ROMP-6M', 'quantity' => 2, 'originalUnitPriceSet' => ['shopMoney' => ['amount' => '1000.00']]]]]],
+];
+$shop = ShopifyClient::normalise($shopifyNode, 'cash on delivery,cod');
+check('shopify COD detected', $shop['payment_method'] === 'cod' && $shop['paid'] === false);
+check('shopify discount derived', $shop['discount'] === 200.0 && $shop['total'] === 1870.0 && $shop['shipping_charge'] === 70.0);
+check('shopify address/state/phone', $shop['shipping']['state'] === 'Punjab' && $shop['shipping']['address'] === 'H 1, Gali 2' && $shop['shipping']['phone'] === '+919876500001');
+check('shopify item title', $shop['items'][0]['title'] === 'Romper - Blue / 6M' && $shop['items'][0]['unit_price'] === 1000.0);
+check('shopify time converted', $shop['created_at'] === '2026-12-01 10:00:00');
+$shopPrepaid = ShopifyClient::normalise(array_merge($shopifyNode, ['paymentGatewayNames' => ['razorpay'], 'displayFinancialStatus' => 'PAID']), 'cash on delivery,cod');
+check('shopify prepaid + paid', $shopPrepaid['payment_method'] === 'prepaid' && $shopPrepaid['paid'] === true);
+
+// ---------------------------------------------------------------- WooCommerce normaliser (prices include tax)
+
+$wooOrder = [
+    'id' => 77, 'number' => '77', 'status' => 'processing', 'date_created_gmt' => '2026-12-01T04:30:00', 'prices_include_tax' => true, 'payment_method' => 'cod',
+    'total' => '1870.00', 'total_tax' => '85.71', 'shipping_total' => '66.67', 'shipping_tax' => '3.33', 'customer_note' => '',
+    'billing' => ['first_name' => 'Asha', 'last_name' => 'K', 'phone' => '9876500001', 'email' => 'a@b.com', 'state' => 'PB'],
+    'shipping' => ['first_name' => 'Asha', 'last_name' => 'K', 'address_1' => 'H 1', 'address_2' => '', 'city' => 'Ludhiana', 'state' => 'PB', 'postcode' => '141007'],
+    'line_items' => [['name' => 'Romper', 'sku' => 'ROMP-6M', 'quantity' => 2, 'subtotal' => '1904.76', 'subtotal_tax' => '95.24', 'total' => '1714.29', 'total_tax' => '85.71']],
+];
+$woo = WooCommerceClient::normalise($wooOrder);
+check('woo unit price includes tax', $woo['items'][0]['unit_price'] === 1000.0, (string) $woo['items'][0]['unit_price']);
+check('woo discount from line difference', $woo['discount'] === 200.0, (string) $woo['discount']);
+check('woo shipping includes tax', $woo['shipping_charge'] === 70.0);
+check('woo state code mapped', $woo['shipping']['state'] === 'Punjab' && $woo['payment_method'] === 'cod');
+check('woo total consistent', abs(2000 + 70 - 200 - $woo['total']) < 0.01);
+check('woo date gmt converted to IST', $woo['created_at'] === '2026-12-01 10:00:00');
+check('woo cancelled flag', WooCommerceClient::normalise(array_merge($wooOrder, ['status' => 'cancelled']))['cancelled'] === true);
+$wooExcl = WooCommerceClient::normalise(array_merge($wooOrder, ['prices_include_tax' => false, 'line_items' => [['name' => 'X', 'sku' => '', 'quantity' => 1, 'subtotal' => '1000', 'subtotal_tax' => '50', 'total' => '900', 'total_tax' => '45']]]));
+check('woo tax-exclusive prices stay ex-tax', $wooExcl['items'][0]['unit_price'] === 1000.0 && $wooExcl['discount'] === 100.0 && $wooExcl['taxes_included'] === false);
+
+// ---------------------------------------------------------------- OrderImporter
+
+$db->exec("INSERT INTO integrations (provider, label, config_encrypted) VALUES ('shopify', 'S', 'x')");
+$integration = (int) $db->lastInsertId();
+$v3 = addProduct('ROMP-6M', 1000, 10, 5);
+addCustomer('9876500001');
+
+$first = OrderImporter::import($db, $integration, 'shopify', $shop);
+check('import creates', $first === 'created', $first);
+$imported = $db->query("SELECT * FROM orders WHERE source = 'shopify'")->fetch();
+check('import totals from store', (float) $imported['total'] === 1870.0 && (float) $imported['gst_amount'] === 85.71 && (int) $imported['prices_include_gst'] === 1);
+check('import uses store date and ref', $imported['created_at'] === '2026-12-01 10:00:00' && $imported['external_ref'] === '#1001' && $imported['external_order_id'] === $integration . ':555');
+check('import matched SKU and took stock', stockOf($v3) === 8);
+check('import reused customer by phone', (int) scalar('SELECT COUNT(*) FROM customers WHERE RIGHT(phone, 10) = ?', ['9876500001']) === 1);
+check('import COD payment pending', scalar("SELECT status FROM payments WHERE order_id = ?", [$imported['id']]) === 'pending');
+check('import notes customer note', str_contains((string) $imported['notes'], 'Leave at gate'));
+check('duplicate not imported twice', OrderImporter::import($db, $integration, 'shopify', $shop) === 'exists' && (int) scalar("SELECT COUNT(*) FROM orders WHERE source = 'shopify'") === 1 && stockOf($v3) === 8);
+
+$cancelled = array_merge($shop, ['cancelled' => true]);
+check('store cancellation cancels + restocks', OrderImporter::import($db, $integration, 'shopify', $cancelled) === 'cancelled' && stockOf($v3) === 10 && scalar('SELECT status FROM orders WHERE id = ?', [$imported['id']]) === 'cancelled');
+check('cancelled new orders skipped', OrderImporter::import($db, $integration, 'shopify', array_merge($shop, ['external_id' => '556', 'cancelled' => true])) === 'skipped');
+
+$unknown = array_merge($shop, ['external_id' => '557', 'items' => [['title' => 'Mystery item', 'sku' => 'NEW-SKU', 'quantity' => 1, 'unit_price' => 300.0]], 'total' => 370.0, 'tax' => 0.0, 'discount' => 0.0]);
+check('unknown SKU imports', OrderImporter::import($db, $integration, 'shopify', $unknown) === 'created');
+check('unknown SKU auto-creates product, stock stays 0', (int) scalar("SELECT stock FROM product_variants WHERE sku = 'NEW-SKU'") === 0);
+check('no mismatch note when totals agree', !str_contains((string) scalar("SELECT notes FROM orders WHERE external_order_id = ?", [$integration . ':557']), 'differs'));
+$off = array_merge($unknown, ['external_id' => '558', 'total' => 999.0]);
+OrderImporter::import($db, $integration, 'shopify', $off);
+check('total mismatch noted', str_contains((string) scalar('SELECT notes FROM orders WHERE external_order_id = ?', [$integration . ':558']), 'differs'));
+$noItems = array_merge($shop, ['external_id' => '559', 'items' => []]);
+check('order without items fails safely', str_starts_with(OrderImporter::import($db, $integration, 'shopify', $noItems), 'failed:') && (int) scalar("SELECT COUNT(*) FROM orders WHERE external_order_id = ?", [$integration . ':559']) === 0);
+$wooNew = array_merge($woo, ['status' => 'pending', 'external_id' => '900', 'import_statuses' => ['processing']]);
+check('woo status not wanted is skipped', OrderImporter::import($db, $integration, 'woocommerce', $wooNew) === 'skipped');
+// same external id in two different stores must not collide
+$db->exec("INSERT INTO integrations (provider, label, config_encrypted) VALUES ('shopify', 'S2', 'x')");
+$other = (int) $db->lastInsertId();
+check('same store id in another connection imports', OrderImporter::import($db, $other, 'shopify', $shop) === 'created');
+
+// ---------------------------------------------------------------- SyncService with fake WooCommerce + Shopify
+
+$config = ['site_url' => 'https://shop.test', 'consumer_key' => 'ck', 'consumer_secret' => 'cs', 'sync_days_back' => '30', 'import_statuses' => 'processing'];
+$db->prepare("INSERT INTO integrations (provider, label, config_encrypted) VALUES ('woocommerce', 'W', ?)")->execute([Crypto::encrypt(json_encode($config))]);
+$wooId = (int) $db->lastInsertId();
+$db->prepare("INSERT INTO integrations (provider, label, config_encrypted) VALUES ('delhivery', 'D', ?)")->execute([Crypto::encrypt(json_encode(['api_token' => 't', 'pickup_location' => 'P', 'tracking_url' => 'https://track/{awb}']))]);
+
+$calls = [];
+HttpClient::$fake = function (array $request) use (&$calls, $wooOrder) {
+    $calls[] = $request['method'] . ' ' . $request['url'];
+
+    if ($request['method'] === 'GET' && str_contains($request['url'], '/wc/v3/orders?')) {
+        return ['status' => 200, 'body' => json_encode([$wooOrder]), 'headers' => ['x-wp-totalpages' => '1']];
+    }
+
+    if (str_contains($request['url'], 'shipment-trackings')) {
+        return ['status' => 404, 'body' => '{"code":"rest_no_route"}'];
+    }
+
+    return ['status' => 201, 'body' => '{"id":1}'];
+};
+
+$result = SyncService::syncIntegration($db, $wooId);
+check('woo sync imported one order', $result['created'] === 1 && $result['failed'] === 0, json_encode($result));
+check('woo sync stored last_synced_at', scalar('SELECT last_synced_at FROM integrations WHERE id = ?', [$wooId]) !== null);
+$wooOrderRow = $db->query("SELECT * FROM orders WHERE source = 'woocommerce'")->fetch();
+check('woo order linked to connection', $wooOrderRow && $wooOrderRow['external_order_id'] === $wooId . ':77');
+$again = SyncService::syncIntegration($db, $wooId);
+check('second sync creates nothing', $again['created'] === 0 && (int) scalar("SELECT COUNT(*) FROM orders WHERE source = 'woocommerce'") === 1);
+
+// shipped order with AWB gets tracking pushed (plugin missing -> falls back to a note), delivered gets completed
+$db->prepare("UPDATE orders SET status = 'shipped' WHERE id = ?")->execute([$wooOrderRow['id']]);
+$db->prepare("INSERT INTO shipments (order_id, awb_number) VALUES (?, 'AWB-W1')")->execute([$wooOrderRow['id']]);
+$calls = [];
+SyncService::syncIntegration($db, $wooId);
+check('woo tracking pushed via note', in_array('POST https://shop.test/wp-json/wc/v3/orders/77/notes', $calls, true), implode(' / ', $calls));
+check('fulfilment marked synced', scalar('SELECT fulfilment_synced_at FROM orders WHERE id = ?', [$wooOrderRow['id']]) !== null);
+$calls = [];
+SyncService::syncIntegration($db, $wooId);
+check('not pushed twice', !array_filter($calls, fn ($c) => str_contains($c, '/notes')));
+$db->prepare("UPDATE orders SET status = 'delivered', delivered_at = DATE_ADD(NOW(), INTERVAL 1 MINUTE) WHERE id = ?")->execute([$wooOrderRow['id']]);
+$calls = [];
+SyncService::syncIntegration($db, $wooId);
+check('delivered order marked completed in woo', in_array('PUT https://shop.test/wp-json/wc/v3/orders/77', $calls, true), implode(' / ', $calls));
+
+// Shopify: token caching, GraphQL, throttling, fulfilment
+$shopConfig = ['shop_domain' => 'demo.myshopify.com', 'client_id' => 'id', 'client_secret' => 'sec', 'api_version' => '2026-10', 'sync_days_back' => '30', 'cod_gateways' => 'cod'];
+$db->prepare("INSERT INTO integrations (provider, label, config_encrypted) VALUES ('shopify', 'Live', ?)")->execute([Crypto::encrypt(json_encode($shopConfig))]);
+$shopId  = (int) $db->lastInsertId();
+$tokenCalls = 0; $throttled = true; $fulfilled = 0; $log = [];
+HttpClient::$fake = function (array $request) use (&$tokenCalls, &$throttled, &$fulfilled, &$log, $shopifyNode) {
+    if (str_contains($request['url'], 'oauth/access_token')) {
+        $tokenCalls++;
+        return ['status' => 200, 'body' => json_encode(['access_token' => 'shpat_abc', 'expires_in' => 86399])];
+    }
+
+    $query = json_decode($request['body'], true)['query'];
+    $log[] = in_array('X-Shopify-Access-Token: shpat_abc', $request['headers'], true);
+
+    if (str_contains($query, 'orders(first: 10')) {
+        if ($throttled) {
+            $throttled = false;
+            return ['status' => 200, 'body' => json_encode(['errors' => [['message' => 'Throttled', 'extensions' => ['code' => 'THROTTLED']]]])];
+        }
+        $node = array_merge($shopifyNode, ['legacyResourceId' => '9001', 'name' => '#9001']);
+        return ['status' => 200, 'body' => json_encode(['data' => ['orders' => ['pageInfo' => ['hasNextPage' => false, 'endCursor' => null], 'edges' => [['node' => $node]]]]])];
+    }
+
+    if (str_contains($query, 'fulfillmentOrders(first: 20)')) {
+        return ['status' => 200, 'body' => json_encode(['data' => ['order' => ['fulfillmentOrders' => ['edges' => [['node' => ['id' => 'gid://shopify/FulfillmentOrder/1', 'status' => 'OPEN']], ['node' => ['id' => 'gid://shopify/FulfillmentOrder/2', 'status' => 'CLOSED']]]]]]])];
+    }
+
+    if (str_contains($query, 'fulfillmentCreate')) {
+        $fulfilled++;
+        $vars = json_decode($request['body'], true)['variables']['fulfillment'];
+        $GLOBALS['fulfilVars'] = $vars;
+        return ['status' => 200, 'body' => json_encode(['data' => ['fulfillmentCreate' => ['fulfillment' => ['id' => 'f1'], 'userErrors' => []]]])];
+    }
+
+    return ['status' => 200, 'body' => json_encode(['data' => ['shop' => ['name' => 'Demo']]])];
+};
+
+$result = SyncService::syncIntegration($db, $shopId);
+check('shopify sync survives throttling and imports', $result['created'] === 1 && $result['failed'] === 0, json_encode($result));
+check('shopify token requested once and cached', $tokenCalls === 1 && !in_array(false, $log, true));
+$result = SyncService::syncIntegration($db, $shopId);
+check('shopify token reused on next sync', $tokenCalls === 1);
+check('shopify connection test', (new ShopifyClient($shopId))->testConnection()[0] === true);
+$shopOrder = $db->query("SELECT * FROM orders WHERE external_order_id = '{$shopId}:9001'")->fetch();
+$db->prepare("UPDATE orders SET status = 'shipped' WHERE id = ?")->execute([$shopOrder['id']]);
+$db->prepare("INSERT INTO shipments (order_id, awb_number) VALUES (?, 'AWB-S1')")->execute([$shopOrder['id']]);
+SyncService::syncIntegration($db, $shopId);
+check('shopify order fulfilled with tracking once', $fulfilled === 1
+    && $GLOBALS['fulfilVars']['trackingInfo']['number'] === 'AWB-S1'
+    && count($GLOBALS['fulfilVars']['lineItemsByFulfillmentOrder']) === 1
+    && $GLOBALS['fulfilVars']['trackingInfo']['url'] === 'https://track/AWB-S1');
+SyncService::syncIntegration($db, $shopId);
+check('shopify fulfilment not repeated', $fulfilled === 1);
+check('shopify secret never in api log', (int) scalar("SELECT COUNT(*) FROM api_logs WHERE request_excerpt LIKE '%shpat_abc%' OR response_excerpt LIKE '%shpat_abc%' OR request_excerpt LIKE '%sec%client_secret%'") === 0);
+
+HttpClient::$fake = null;
+
+echo "\n$passed passed, $failed failed\n";
+exit($failed ? 1 : 0);

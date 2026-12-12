@@ -1,0 +1,174 @@
+<?php
+
+class ShipmentController
+{
+    private const PER_PAGE = 25;
+
+    public function index(): void
+    {
+        $db     = getConnection();
+        $q      = trim($_GET['q'] ?? '');
+        $filter = $_GET['filter'] ?? '';
+
+        $where  = [];
+        $params = [];
+
+        if ($q !== '') {
+            $where[]  = '(s.awb_number LIKE ? OR o.order_number LIKE ? OR o.shipping_name LIKE ? OR o.shipping_phone LIKE ?)';
+            array_push($params, "%$q%", "%$q%", "%$q%", "%$q%");
+        }
+
+        $where[] = match ($filter) {
+            'new'       => "s.cancelled_at IS NULL AND s.shipped_at IS NULL AND s.delivered_at IS NULL AND s.rto_status = 'none'",
+            'transit'   => "s.cancelled_at IS NULL AND s.shipped_at IS NOT NULL AND s.delivered_at IS NULL AND s.rto_status = 'none'",
+            'delivered' => 's.delivered_at IS NOT NULL',
+            'rto'       => "s.rto_status <> 'none'",
+            'cancelled' => 's.cancelled_at IS NOT NULL',
+            default     => '1=1',
+        };
+
+        $from = ' FROM shipments s JOIN orders o ON o.id = s.order_id WHERE ' . implode(' AND ', $where);
+
+        $count = $db->prepare('SELECT COUNT(*)' . $from);
+        $count->execute($params);
+        [$page, $offset, $pages] = paginate((int) $count->fetchColumn(), self::PER_PAGE);
+
+        $statement = $db->prepare(
+            'SELECT s.*, o.order_number, o.shipping_name, o.shipping_city, o.shipping_state, o.total,
+                    (SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_method' . $from
+            . ' ORDER BY s.id DESC LIMIT ' . self::PER_PAGE . ' OFFSET ' . $offset
+        );
+        $statement->execute($params);
+        $shipments = $statement->fetchAll();
+
+        $delhivery = Integrations::active('delhivery');
+        $trackUrl  = $delhivery['config']['tracking_url'] ?? 'https://www.delhivery.com/track/package/{awb}';
+
+        view('shipments', compact('shipments', 'q', 'filter', 'page', 'pages', 'delhivery', 'trackUrl'));
+    }
+
+    public function create(): void
+    {
+        checkCsrf();
+        [$ok, $message] = ShipmentService::create(getConnection(), (int) ($_POST['order_id'] ?? 0));
+        flash($ok ? 'success' : 'danger', $message);
+        redirect(backTo('/orders'));
+    }
+
+    public function bulkCreate(): void
+    {
+        checkCsrf();
+        $ids = array_slice(array_map('intval', (array) ($_POST['order_ids'] ?? [])), 0, 50);
+
+        if (!$ids) {
+            flash('warning', 'Select at least one order.');
+            redirect(backTo('/orders'));
+        }
+
+        $done = 0;
+        foreach ($ids as $id) {
+            [$ok, $message] = ShipmentService::create(getConnection(), $id);
+            $done += $ok ? 1 : 0;
+            if (!$ok) {
+                flash('danger', $message);
+            }
+        }
+
+        flash($done ? 'success' : 'warning', $done . ' of ' . count($ids) . ' shipment(s) created.');
+        redirect(backTo('/orders'));
+    }
+
+    public function cancel(): void
+    {
+        checkCsrf();
+        [$ok, $message] = ShipmentService::cancel(getConnection(), (int) ($_POST['id'] ?? 0));
+        flash($ok ? 'success' : 'danger', $message);
+        redirect(backTo('/shipments'));
+    }
+
+    public function track(): void
+    {
+        checkCsrf();
+        $db  = getConnection();
+        $ids = isset($_POST['id']) ? [(int) $_POST['id']] : null;
+
+        $summary = ShipmentService::refresh($db, $ids);
+
+        foreach ($summary['errors'] as $error) {
+            flash('danger', $error);
+        }
+
+        flash('success', 'Checked ' . $summary['checked'] . ' shipment(s); ' . $summary['changed'] . ' changed.');
+        redirect(backTo('/shipments'));
+    }
+
+    public function pickup(): void
+    {
+        checkCsrf();
+        [$ok, $message] = ShipmentService::requestPickup(
+            getConnection(),
+            (string) ($_POST['date'] ?? ''),
+            (string) ($_POST['time'] ?? ''),
+            (int) ($_POST['packages'] ?? 0)
+        );
+        flash($ok ? 'success' : 'danger', $message);
+        redirect('/shipments');
+    }
+
+    /** Printable shipping labels, one per page. */
+    public function label(): void
+    {
+        $ids = array_filter(array_map('intval', explode(',', (string) ($_GET['ids'] ?? ''))));
+        $ids = array_slice($ids, 0, 50);
+
+        if (!$ids) {
+            redirect('/shipments');
+        }
+
+        $db        = getConnection();
+        $marks     = implode(',', array_fill(0, count($ids), '?'));
+        $statement = $db->prepare(
+            "SELECT s.*, o.order_number, o.shipping_name, o.shipping_phone, o.shipping_address, o.shipping_city,
+                    o.shipping_state, o.shipping_pincode, o.total,
+                    (SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_method
+             FROM shipments s JOIN orders o ON o.id = s.order_id WHERE s.id IN ($marks) AND s.awb_number IS NOT NULL ORDER BY s.id"
+        );
+        $statement->execute($ids);
+        $labels = $statement->fetchAll();
+
+        $lines = $db->prepare('SELECT product_name, sku, quantity FROM order_items WHERE order_id = ?');
+        foreach ($labels as &$label) {
+            $lines->execute([$label['order_id']]);
+            $label['items'] = $lines->fetchAll();
+        }
+        unset($label);
+
+        $company   = require ROOT_PATH . '/config/company.php';
+        $delhivery = Integrations::active('delhivery');
+        $seller    = $delhivery['config']['seller_name'] ?? $company['name'];
+        $returnTo  = $delhivery['config']['return_address'] ?? $company['address'];
+
+        require ROOT_PATH . '/app/Views/shipment_labels.php';
+        exit;
+    }
+
+    /** JSON answer for the pincode check button on the order page. */
+    public function pincode(): void
+    {
+        header('Content-Type: application/json');
+        $pin    = (string) ($_GET['pin'] ?? '');
+        $client = ShipmentService::client();
+
+        if (!$client) {
+            echo json_encode(['ok' => false, 'error' => 'Delhivery is not connected.']);
+            return;
+        }
+
+        if (!preg_match('/^[1-9][0-9]{5}$/', $pin)) {
+            echo json_encode(['ok' => false, 'error' => 'Pincode must be 6 digits.']);
+            return;
+        }
+
+        echo json_encode($client->checkPincode($pin));
+    }
+}

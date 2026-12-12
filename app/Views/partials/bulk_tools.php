@@ -20,11 +20,14 @@ $exportUrl = '/' . $bulkType . '/export';
         <div class="dropdown">
             <button class="btn btn-outline-success btn-sm dropdown-toggle" data-bs-toggle="dropdown" data-bs-auto-close="outside">Export CSV</button>
             <form method="get" action="<?= $exportUrl ?>" class="dropdown-menu dropdown-menu-end p-3" style="min-width: 260px;">
+                <?php foreach (['q', 'status', 'payment', 'source'] as $keep): ?>
+                    <?php if (!empty($_GET[$keep])): ?><input type="hidden" name="<?= $keep ?>" value="<?= e($_GET[$keep]) ?>"><?php endif; ?>
+                <?php endforeach; ?>
                 <label class="form-label small mb-0">From date</label>
-                <input type="date" name="from" class="form-control form-control-sm mb-2">
+                <input type="date" name="from" class="form-control form-control-sm mb-2" value="<?= e($_GET['from'] ?? '') ?>">
                 <label class="form-label small mb-0">To date</label>
-                <input type="date" name="to" class="form-control form-control-sm mb-2">
-                <div class="form-text mb-2">Leave both empty to download all orders.</div>
+                <input type="date" name="to" class="form-control form-control-sm mb-2" value="<?= e($_GET['to'] ?? '') ?>">
+                <div class="form-text mb-2">Uses the filters above. Leave dates empty for all.</div>
                 <button class="btn btn-success btn-sm w-100">Download</button>
             </form>
         </div>

@@ -115,3 +115,86 @@ function csvRead(array $file, array $requiredColumns, int $maxRows = 1000): arra
 
     return [$rows, $rows ? '' : 'The file has a header but no rows.'];
 }
+
+// ---- Logging, money and small display helpers ----
+
+/** Writes a line to the activity log (who did what). Never stops the page if logging fails. */
+function logActivity(string $action, ?string $entity = null, ?int $entityId = null, ?string $details = null): void
+{
+    try {
+        getConnection()->prepare(
+            'INSERT INTO activity_logs (admin_id, action, entity, entity_id, details, ip) VALUES (?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $_SESSION['admin_id'] ?? null, $action, $entity, $entityId,
+            $details !== null ? mb_substr($details, 0, 500) : null,
+            $_SERVER['REMOTE_ADDR'] ?? null,
+        ]);
+    } catch (Throwable $exception) {
+        // ignore
+    }
+}
+
+function money(mixed $amount): string
+{
+    return '₹' . number_format((float) $amount, 2);
+}
+
+/** Bootstrap colour for an order status. */
+function statusColour(string $status): string
+{
+    return match ($status) {
+        'delivered'  => 'success',
+        'shipped'    => 'primary',
+        'cancelled'  => 'secondary',
+        'returned'   => 'danger',
+        'packed', 'confirmed' => 'info',
+        default      => 'warning',
+    };
+}
+
+function redirect(string $path): never
+{
+    header('Location: ' . $path);
+    exit;
+}
+
+/** Reads a date typed as YYYY-MM-DD, or returns null. */
+function dateParam(string $value): ?string
+{
+    return preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) ? $value : null;
+}
+
+/** Shows a view inside the page layout. */
+function view(string $name, array $data = []): void
+{
+    extract($data);
+
+    ob_start();
+    require ROOT_PATH . '/app/Views/' . $name . '.php';
+    $content = ob_get_clean();
+
+    require ROOT_PATH . '/app/Views/layouts/main.php';
+}
+
+/** A safe page to return to after a form: only local paths are accepted. */
+function backTo(string $default): string
+{
+    $back = (string) ($_POST['back'] ?? '');
+
+    return (preg_match('#^/[A-Za-z0-9/_?=&.%\-,\[\]]*$#', $back) && !str_starts_with($back, '//')) ? $back : $default;
+}
+
+/** @return array{0: int, 1: int, 2: int} page, offset and number of pages */
+function paginate(int $total, int $perPage): array
+{
+    $pages = max(1, (int) ceil($total / $perPage));
+    $page  = min($pages, max(1, (int) ($_GET['page'] ?? 1)));
+
+    return [$page, ($page - 1) * $perPage, $pages];
+}
+
+/** Current query string with one value replaced, for pager and filter links. */
+function queryWith(array $changes): string
+{
+    return '?' . http_build_query(array_filter(array_merge($_GET, $changes), fn ($v) => $v !== '' && $v !== null));
+}

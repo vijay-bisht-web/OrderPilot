@@ -4,17 +4,67 @@ require_once __DIR__ . '/../Services/OrderService.php';
 
 class OrderController
 {
+    private const PER_PAGE = 25;
+
+    /** Builds the WHERE part shared by the list and the export from the filter form. */
+    private function filters(): array
+    {
+        $where  = ['1=1'];
+        $params = [];
+
+        $q = trim($_GET['q'] ?? '');
+        if ($q !== '') {
+            $where[] = '(o.order_number LIKE ? OR c.name LIKE ? OR o.shipping_phone LIKE ? OR o.external_ref LIKE ?
+                         OR EXISTS (SELECT 1 FROM shipments s WHERE s.order_id = o.id AND s.awb_number LIKE ?))';
+            array_push($params, "%$q%", "%$q%", "%$q%", "%$q%", "%$q%");
+        }
+
+        if (in_array($_GET['status'] ?? '', OrderService::STATUSES, true)) {
+            $where[]  = 'o.status = ?';
+            $params[] = $_GET['status'];
+        }
+
+        if (in_array($_GET['payment'] ?? '', ['cod', 'prepaid'], true)) {
+            $where[]  = '(SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) = ?';
+            $params[] = $_GET['payment'];
+        }
+
+        if (in_array($_GET['source'] ?? '', ['manual', 'shopify', 'woocommerce'], true)) {
+            $where[]  = 'o.source = ?';
+            $params[] = $_GET['source'];
+        }
+
+        foreach (['from' => '>=', 'to' => '<='] as $key => $operator) {
+            if ($date = dateParam((string) ($_GET[$key] ?? ''))) {
+                $where[]  = "DATE(o.created_at) $operator ?";
+                $params[] = $date;
+            }
+        }
+
+        return [implode(' AND ', $where), $params];
+    }
+
     public function index(): void
     {
         $db = getConnection();
+        [$where, $params] = $this->filters();
 
-        $orders = $db->query(
-            'SELECT o.*, c.name AS customer_name,
-                (SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_method
+        $count = $db->prepare("SELECT COUNT(*) FROM orders o JOIN customers c ON c.id = o.customer_id WHERE $where");
+        $count->execute($params);
+        [$page, $offset, $pages] = paginate((int) $count->fetchColumn(), self::PER_PAGE);
+
+        $statement = $db->prepare(
+            "SELECT o.*, c.name AS customer_name,
+                (SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_method,
+                (SELECT awb_number FROM shipments WHERE order_id = o.id AND cancelled_at IS NULL ORDER BY id DESC LIMIT 1) AS awb_number,
+                (SELECT COUNT(*) FROM shipments WHERE order_id = o.id AND cancelled_at IS NULL AND delivered_at IS NULL AND rto_status = 'none') AS active_shipments
              FROM orders o
              JOIN customers c ON c.id = o.customer_id
-             ORDER BY o.id DESC LIMIT 50'
-        )->fetchAll();
+             WHERE $where
+             ORDER BY o.id DESC LIMIT " . self::PER_PAGE . " OFFSET $offset"
+        );
+        $statement->execute($params);
+        $orders = $statement->fetchAll();
 
         $items = [];
         $statement = $db->prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id');
@@ -24,10 +74,59 @@ class OrderController
             $items[$order['id']] = $statement->fetchAll();
         }
 
-        $company  = require __DIR__ . '/../../config/company.php';
-        $statuses = OrderService::STATUSES;
+        $company       = require __DIR__ . '/../../config/company.php';
+        $statuses      = OrderService::STATUSES;
+        $delhiveryReady = (bool) Integrations::active('delhivery');
 
-        $this->render('orders', compact('orders', 'items', 'company', 'statuses'));
+        $this->render('orders', compact('orders', 'items', 'company', 'statuses', 'page', 'pages', 'delhiveryReady'));
+    }
+
+    /** One order with its items, payment, shipment tracking and history. */
+    public function show(): void
+    {
+        $db   = getConnection();
+        $id   = (int) ($_GET['id'] ?? 0);
+
+        $statement = $db->prepare(
+            'SELECT o.*, c.name AS customer_name, c.email AS customer_email,
+                    (SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_method
+             FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.id = ?'
+        );
+        $statement->execute([$id]);
+        $order = $statement->fetch();
+
+        if (!$order) {
+            flash('danger', 'Order not found.');
+            redirect('/orders');
+        }
+
+        $fetch = function (string $sql) use ($db, $id): array {
+            $statement = $db->prepare($sql);
+            $statement->execute([$id]);
+
+            return $statement->fetchAll();
+        };
+
+        $items     = $fetch('SELECT * FROM order_items WHERE order_id = ? ORDER BY id');
+        $payments  = $fetch('SELECT * FROM payments WHERE order_id = ? ORDER BY id');
+        $shipments = $fetch('SELECT * FROM shipments WHERE order_id = ? ORDER BY id DESC');
+        $history   = $fetch('SELECT h.*, a.name AS admin_name FROM order_status_history h LEFT JOIN admins a ON a.id = h.changed_by WHERE h.order_id = ? ORDER BY h.id DESC');
+        $refunds   = $fetch('SELECT * FROM refunds WHERE order_id = ? ORDER BY id DESC');
+        $returns   = $fetch('SELECT * FROM returns WHERE order_id = ? ORDER BY id DESC');
+
+        $scans = [];
+        if ($shipments) {
+            $scanStatement = $db->prepare('SELECT * FROM shipment_scans WHERE shipment_id = ? ORDER BY scanned_at DESC LIMIT 60');
+            $scanStatement->execute([$shipments[0]['id']]);
+            $scans = $scanStatement->fetchAll();
+        }
+
+        $delhivery = Integrations::active('delhivery');
+        $trackUrl  = $delhivery['config']['tracking_url'] ?? 'https://www.delhivery.com/track/package/{awb}';
+        $statuses  = OrderService::STATUSES;
+        $refunded  = array_sum(array_column($refunds, 'amount'));
+
+        $this->render('order_view', compact('order', 'items', 'payments', 'shipments', 'history', 'refunds', 'returns', 'scans', 'delhivery', 'trackUrl', 'statuses', 'refunded'));
     }
 
     public function create(string $error = ''): void
@@ -94,53 +193,52 @@ class OrderController
     public function updateStatus(): void
     {
         checkCsrf();
-        $db = getConnection();
+        $db      = getConnection();
+        $orderId = (int) ($_POST['order_id'] ?? 0);
+        $status  = $_POST['status'] ?? '';
 
         try {
             $db->beginTransaction();
-            OrderService::changeStatus($db, (int) ($_POST['order_id'] ?? 0), $_POST['status'] ?? '');
+            $hadShipment = OrderService::hasActiveShipment($db, $orderId);
+            OrderService::changeStatus($db, $orderId, $status, ['note' => 'Changed by hand']);
             $db->commit();
+
+            logActivity('order_status', 'order', $orderId, $status);
+
+            if ($status === 'returned' && $hadShipment) {
+                flash('info', 'Marked as returned. Stock goes back when you confirm the parcel arrived on the RTO page.');
+            }
         } catch (InvalidArgumentException $exception) {
             $db->rollBack();
             flash('danger', $exception->getMessage());
         }
 
-        header('Location: /orders');
-        exit;
+        redirect(backTo('/orders'));
     }
 
-    /** Downloads orders as CSV, optionally between two dates (from and to, as YYYY-MM-DD). */
+    /** Downloads orders as CSV. Uses the same filters as the list (search, status, payment, source, dates). */
     public function export(): void
     {
         $db = getConnection();
-
-        $where  = [];
-        $params = [];
-
-        foreach (['from' => '>=', 'to' => '<='] as $key => $operator) {
-            $date = $_GET[$key] ?? '';
-            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
-                $where[]  = "DATE(o.created_at) $operator ?";
-                $params[] = $date;
-            }
-        }
-
-        $condition = $where ? 'WHERE ' . implode(' AND ', $where) : '';
+        [$where, $params] = $this->filters();
 
         $statement = $db->prepare(
             "SELECT o.*, c.email AS customer_email,
                 (SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_method,
-                (SELECT status FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_status
+                (SELECT status FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_status,
+                (SELECT awb_number FROM shipments WHERE order_id = o.id AND cancelled_at IS NULL ORDER BY id DESC LIMIT 1) AS awb_number,
+                (SELECT status FROM shipments WHERE order_id = o.id ORDER BY id DESC LIMIT 1) AS shipment_status,
+                (SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE order_id = o.id) AS refunded
              FROM orders o
              JOIN customers c ON c.id = o.customer_id
-             $condition
+             WHERE $where
              ORDER BY o.id"
         );
         $statement->execute($params);
         $orders = $statement->fetchAll();
 
         $statement = $db->prepare(
-            "SELECT i.* FROM order_items i JOIN orders o ON o.id = i.order_id $condition ORDER BY i.id"
+            "SELECT i.* FROM order_items i JOIN orders o ON o.id = i.order_id JOIN customers c ON c.id = o.customer_id WHERE $where ORDER BY i.id"
         );
         $statement->execute($params);
 
@@ -173,6 +271,9 @@ class OrderController
                 $order['total'],
                 $order['payment_method'],
                 $order['payment_status'],
+                $order['awb_number'],
+                $order['shipment_status'],
+                $order['refunded'],
                 $order['shipping_address'],
                 $order['shipping_city'],
                 $order['shipping_state'],
@@ -183,7 +284,7 @@ class OrderController
         csvDownload('orders-' . date('Y-m-d') . '.csv', [
             'Order number', 'Order date', 'Dispatch date', 'Delivered date', 'RTO date', 'Status', 'Source',
             'Customer', 'Phone', 'Products', 'Total quantity', 'Products total', 'Shipping', 'Discount', 'GST',
-            'Final amount', 'Payment method', 'Payment status', 'Address', 'City', 'State', 'Pincode',
+            'Final amount', 'Payment method', 'Payment status', 'AWB', 'Shipment status', 'Refunded', 'Address', 'City', 'State', 'Pincode',
         ], $rows);
     }
 
