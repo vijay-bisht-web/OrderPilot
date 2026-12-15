@@ -475,6 +475,189 @@ a { text-underline-offset: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(15, 34, 54, .3); background-clip: content-box; border: 3px solid transparent; }
 
 /* ==========================================================================
+   Sidebar dropdown groups and icon-only sidebar
+   ========================================================================== */
+.side-title {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    min-height: 34px; margin: 0; border: 0; background: transparent; cursor: pointer; text-align: left;
+    border-radius: 10px; transition: background-color var(--t-tap) var(--ease-out), color var(--t-tap) var(--ease-out);
+}
+.side-title:hover { color: var(--ink); background: rgba(15, 34, 54, .05); }
+.side-title .icon { transition: transform var(--t-panel) var(--ease-out); }
+.side-group.open > .side-title .icon { transform: rotate(180deg); }
+
+/* The collapsing only exists when JavaScript runs, so the menu is never stuck shut */
+html.js .side-items { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--t-panel) var(--ease-out); }
+html.js .side-group.open > .side-items { grid-template-rows: 1fr; }
+html.js .side-items-inner { overflow: hidden; min-height: 0; padding: 0 2px; }
+html.js .side-group:not(.open) .side-items-inner { visibility: hidden; transition: visibility 0s linear var(--t-panel); }
+html.no-anim .side-items, html.no-anim .side-title .icon, html.no-anim .sidebar, html.no-anim .main { transition: none !important; }
+
+#sideToggle { display: none; }
+.sidebar { transition: transform var(--t-panel) var(--ease-out), width var(--t-panel) var(--ease-out); }
+.main { transition: margin-left var(--t-panel) var(--ease-out); }
+
+@media (min-width: 992px) {
+    #sideToggle { display: inline-grid; }
+    html.side-mini { --sidebar-w: 78px; }
+    html.side-mini .sidebar { padding-inline: 10px; }
+    html.side-mini .brand { justify-content: center; padding-inline: 0; }
+    html.side-mini .brand > span:last-child,
+    html.side-mini .side-link span,
+    html.side-mini .side-title span,
+    html.side-mini .side-title .icon,
+    html.side-mini .user-chip .flex-grow-1 { display: none; }
+    /* Icons only: every group stays open and section names become thin dividers */
+    html.side-mini .side-items { grid-template-rows: 1fr !important; }
+    html.side-mini .side-items-inner { visibility: visible !important; }
+    html.side-mini .side-title { min-height: 1px; height: 1px; padding: 0; margin: 10px 14px 8px; width: auto; border-top: 1px solid var(--line); border-radius: 0; pointer-events: none; }
+    html.side-mini .side-group:first-child .side-title { border-top: 0; margin-top: 0; }
+    html.side-mini .side-link { justify-content: center; padding: 0; }
+    html.side-mini .side-link:hover { transform: none; }
+    html.side-mini .user-chip { flex-direction: column; padding: 6px 0; }
+    html.side-mini .user-chip form { margin: 0; }
+}
+
+/* ==========================================================================
+   Theme button and smooth switch
+   ========================================================================== */
+.theme-btn .when-dark { display: none; }
+html[data-theme="dark"] .theme-btn .when-light { display: none; }
+html[data-theme="dark"] .theme-btn .when-dark { display: inline; }
+html.theme-anim *, html.theme-anim *::before, html.theme-anim *::after {
+    transition: background-color 260ms var(--ease-out), color 260ms var(--ease-out), border-color 260ms var(--ease-out), box-shadow 260ms var(--ease-out) !important;
+}
+
+/* Invoices are paper: they stay black on white in both themes (on screen, in PDFs and when printed) */
+[id^="invoice"] {
+    --ink: #0f2236; --ink-2: #34475b; --muted: #5a6b7e; --line: rgba(15, 34, 54, .10); --line-strong: rgba(15, 34, 54, .16);
+    --glass: #fff; --glass-strong: #fff; --glass-edge: #e3e8ee; --accent: #0a7391; --accent-600: #085f78;
+    background: #fff !important; color: #0f2236 !important; color-scheme: light;
+}
+
+/* ==========================================================================
+   Dark theme. Same layout, only the colours change. Screen only: printing stays plain.
+   ========================================================================== */
+@media screen {
+    html[data-theme="dark"] {
+        color-scheme: dark;
+        --ink: #e6edf5;
+        --ink-2: #b9c6d5;
+        --muted: #8fa1b5;
+        --line: rgba(255, 255, 255, .09);
+        --line-strong: rgba(255, 255, 255, .17);
+
+        --accent: #3cb6d6;
+        --accent-600: #86d6eb;
+        --accent-soft: rgba(60, 182, 214, .15);
+        --ok: #43d1a0;
+        --warn: #f2a65e;
+        --bad: #ff8179;
+
+        --glass: rgba(22, 34, 50, .66);
+        --glass-strong: rgba(32, 47, 68, .88);
+        --glass-edge: rgba(255, 255, 255, .08);
+
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 14px rgba(0, 0, 0, .22);
+        --shadow-md: 0 2px 4px rgba(0, 0, 0, .35), 0 14px 34px rgba(0, 0, 0, .38);
+
+        --bs-link-color-rgb: 60, 182, 214;
+        --bs-link-hover-color-rgb: 134, 214, 235;
+        --bs-primary-rgb: 60, 182, 214;
+    }
+
+    html[data-theme="dark"] body { background: #0b1420; }
+    html[data-theme="dark"] .bg-mesh {
+        background:
+            radial-gradient(900px 560px at 8% -8%,  rgba(19, 94, 128, .55) 0%, transparent 62%),
+            radial-gradient(760px 520px at 100% 0%, rgba(14, 110, 100, .38) 0%, transparent 60%),
+            radial-gradient(900px 640px at 92% 105%, rgba(86, 70, 170, .40) 0%, transparent 60%),
+            radial-gradient(700px 520px at -5% 100%, rgba(18, 96, 112, .38) 0%, transparent 60%),
+            #0b1420;
+    }
+    html[data-theme="dark"] :focus-visible { outline-color: rgba(134, 214, 235, .6); }
+    html[data-theme="dark"] ::selection { background: rgba(60, 182, 214, .35); }
+
+    /* sidebar, top bar */
+    html[data-theme="dark"] .side-title:hover { background: rgba(255, 255, 255, .06); }
+    html[data-theme="dark"] .side-link:hover { background: rgba(255, 255, 255, .07); }
+    html[data-theme="dark"] .icon-btn:hover { background: rgba(255, 255, 255, .09); }
+    html[data-theme="dark"] .avatar { color: #cdeefa; background: linear-gradient(135deg, #1d4f63, #1b3c5e); box-shadow: inset 0 0 0 1px rgba(134, 214, 235, .25); }
+    html[data-theme="dark"] .scrim { background: rgba(0, 0, 0, .55); }
+    html[data-theme="dark"] .lift:hover { background: var(--glass-strong); }
+
+    /* cards that call for attention keep their warm tint, only darker */
+    html[data-theme="dark"] .stat.attention { background: linear-gradient(160deg, rgba(242, 166, 94, .16), rgba(22, 34, 50, .66)); border-color: rgba(242, 166, 94, .38); }
+    html[data-theme="dark"] .stat.attention .stat-value { color: #f8c995; }
+    html[data-theme="dark"] .stat.attention .stat-icon { background: rgba(242, 166, 94, .18); }
+    html[data-theme="dark"] .stat.good .stat-icon { background: rgba(67, 209, 160, .14); }
+    html[data-theme="dark"] .stat.bad .stat-icon { background: rgba(255, 129, 121, .14); }
+    html[data-theme="dark"] .stat.money .stat-icon,
+    html[data-theme="dark"] .stat.wide .stat-icon { color: #b0a4ff; background: rgba(176, 164, 255, .15); }
+
+    /* tables */
+    html[data-theme="dark"] .content .table th { background: rgba(255, 255, 255, .04); }
+    html[data-theme="dark"] .content .table-hover > tbody > tr:hover > *,
+    html[data-theme="dark"] .content .table tbody tr:hover > td { background-color: rgba(60, 182, 214, .08); }
+    html[data-theme="dark"] .table-warning { --bs-table-color: var(--ink); --bs-table-bg: rgba(242, 166, 94, .16); --bs-table-border-color: var(--line); }
+    html[data-theme="dark"] .table-danger  { --bs-table-color: var(--ink); --bs-table-bg: rgba(255, 129, 121, .15); --bs-table-border-color: var(--line); }
+    html[data-theme="dark"] .table-success { --bs-table-color: var(--ink); --bs-table-bg: rgba(67, 209, 160, .14); --bs-table-border-color: var(--line); }
+    html[data-theme="dark"] .table-info    { --bs-table-color: var(--ink); --bs-table-bg: rgba(60, 182, 214, .14); --bs-table-border-color: var(--line); }
+    html[data-theme="dark"] .content pre.bg-white { background: var(--glass) !important; color: var(--ink); border-color: var(--line) !important; }
+
+    /* buttons */
+    html[data-theme="dark"] .btn-outline-primary, html[data-theme="dark"] .btn-outline-secondary,
+    html[data-theme="dark"] .btn-outline-success, html[data-theme="dark"] .btn-outline-danger,
+    html[data-theme="dark"] .btn-outline-dark, html[data-theme="dark"] .btn-light { background: rgba(255, 255, 255, .04); }
+    html[data-theme="dark"] .btn-outline-primary   { --bs-btn-border-color: rgba(60,182,214,.45); --bs-btn-hover-color: #06222c; --bs-btn-active-color: #06222c; --bs-btn-active-bg: #86d6eb; --bs-btn-active-border-color: #86d6eb; }
+    html[data-theme="dark"] .btn-outline-success   { --bs-btn-border-color: rgba(67,209,160,.45); --bs-btn-hover-color: #052a1d; --bs-btn-active-color: #052a1d; --bs-btn-active-bg: #6fe0b9; --bs-btn-active-border-color: #6fe0b9; }
+    html[data-theme="dark"] .btn-outline-danger    { --bs-btn-border-color: rgba(255,129,121,.45); --bs-btn-hover-color: #2d0906; --bs-btn-active-color: #2d0906; --bs-btn-active-bg: #ffa39c; --bs-btn-active-border-color: #ffa39c; }
+    html[data-theme="dark"] .btn-outline-secondary { --bs-btn-hover-bg: rgba(255,255,255,.09); --bs-btn-active-bg: rgba(255,255,255,.14); }
+    html[data-theme="dark"] .btn-link { --bs-btn-color: var(--accent); }
+
+    /* forms */
+    html[data-theme="dark"] .form-control, html[data-theme="dark"] .form-select { background-color: rgba(255, 255, 255, .05); color: var(--ink); }
+    html[data-theme="dark"] .form-control:focus, html[data-theme="dark"] .form-select:focus { background-color: rgba(255, 255, 255, .09); box-shadow: 0 0 0 4px rgba(60, 182, 214, .22); }
+    html[data-theme="dark"] .form-control::placeholder { color: #70839a; }
+    html[data-theme="dark"] .form-control:hover, html[data-theme="dark"] .form-select:hover { border-color: rgba(60, 182, 214, .55); }
+    html[data-theme="dark"] .form-control:disabled, html[data-theme="dark"] .form-select:disabled { background-color: rgba(255, 255, 255, .02); opacity: .6; }
+    html[data-theme="dark"] .input-group-text { background: rgba(255, 255, 255, .06); color: var(--ink-2); }
+    html[data-theme="dark"] .form-check-input { background-color: rgba(255, 255, 255, .08); border-color: var(--line-strong); }
+    html[data-theme="dark"] .form-check-input:checked { background-color: var(--accent); border-color: var(--accent); }
+    html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(.8); }
+
+    /* badges and alerts */
+    html[data-theme="dark"] .badge.text-bg-success   { background-color: rgba(67, 209, 160, .16) !important;  color: #7fe6c0 !important; }
+    html[data-theme="dark"] .badge.text-bg-warning   { background-color: rgba(242, 166, 94, .18) !important;  color: #f8c995 !important; }
+    html[data-theme="dark"] .badge.text-bg-danger    { background-color: rgba(255, 129, 121, .16) !important; color: #ffaaa4 !important; }
+    html[data-theme="dark"] .badge.text-bg-info      { background-color: rgba(60, 182, 214, .16) !important;  color: #8edcf0 !important; }
+    html[data-theme="dark"] .badge.text-bg-primary   { background-color: rgba(140, 160, 255, .16) !important; color: #b4c1ff !important; }
+    html[data-theme="dark"] .badge.text-bg-secondary { background-color: rgba(255, 255, 255, .10) !important; color: #c3cedb !important; }
+    html[data-theme="dark"] .badge.text-bg-dark      { background-color: rgba(255, 255, 255, .16) !important; color: #fff !important; }
+    html[data-theme="dark"] .badge.text-bg-light     { background-color: rgba(255, 255, 255, .10) !important; color: var(--ink-2) !important; }
+    html[data-theme="dark"] .alert-success { background: rgba(67, 209, 160, .13);  border-color: rgba(67, 209, 160, .45);  color: #9cf0d2; }
+    html[data-theme="dark"] .alert-danger  { background: rgba(255, 129, 121, .13); border-color: rgba(255, 129, 121, .45); color: #ffb9b4; }
+    html[data-theme="dark"] .alert-warning { background: rgba(242, 166, 94, .13);  border-color: rgba(242, 166, 94, .45);  color: #fad2a6; }
+    html[data-theme="dark"] .alert-info    { background: rgba(60, 182, 214, .13);  border-color: rgba(60, 182, 214, .45);  color: #a4e4f4; }
+
+    /* tabs, pagination, menus, popups */
+    html[data-theme="dark"] .nav-pills .nav-link:hover, html[data-theme="dark"] .nav-tabs .nav-link:hover { background: rgba(255, 255, 255, .07); }
+    html[data-theme="dark"] .page-link { background: rgba(255, 255, 255, .05); color: var(--ink-2); }
+    html[data-theme="dark"] .page-link:hover { background: rgba(255, 255, 255, .10); color: var(--accent-600); }
+    html[data-theme="dark"] .page-item.active .page-link { color: #06222c; }
+    html[data-theme="dark"] .page-item.disabled .page-link { background: rgba(255, 255, 255, .02); color: #5f7187; }
+    html[data-theme="dark"] .dropdown-menu { background: rgba(22, 34, 50, .97); --bs-dropdown-link-hover-bg: rgba(255, 255, 255, .08); --bs-dropdown-link-color: var(--ink); --bs-dropdown-link-hover-color: var(--ink); }
+    html[data-theme="dark"] .modal-content { background: rgba(20, 31, 46, .97); box-shadow: 0 30px 80px rgba(0, 0, 0, .6); }
+    html[data-theme="dark"] .modal-backdrop { --bs-backdrop-bg: #000; --bs-backdrop-opacity: .62; }
+    html[data-theme="dark"] code, html[data-theme="dark"] kbd { background: rgba(60, 182, 214, .14); }
+    html[data-theme="dark"] ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .20); background-clip: content-box; }
+    html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .34); background-clip: content-box; }
+    html[data-theme="dark"] .auth-card { box-shadow: 0 30px 70px rgba(0, 0, 0, .5), var(--shadow-sm); }
+    /* the logo and QR code are dark-on-transparent / need a white background to be readable or scannable */
+    html[data-theme="dark"] .content img[src$="logo.png"] { background: #fff; border-radius: 10px; padding: 4px 8px; }
+}
+
+/* ==========================================================================
    Print: invoices and labels must stay plain
    ========================================================================== */
 @media print {

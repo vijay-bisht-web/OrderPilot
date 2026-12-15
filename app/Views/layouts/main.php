@@ -21,6 +21,7 @@ $menu = [
     <title>OrderPilot</title>
     <link href="<?= asset('vendor/bootstrap/bootstrap.min.css') ?>" rel="stylesheet">
     <link href="<?= asset('css/app.css') ?>" rel="stylesheet">
+    <?php require __DIR__ . '/../partials/theme_boot.php'; ?>
 </head>
 <body>
     <div class="bg-mesh"></div>
@@ -29,7 +30,7 @@ $menu = [
 
     <div class="app">
         <aside class="sidebar" id="sidebar" aria-label="Main menu">
-            <a class="brand" href="/">
+            <a class="brand" href="/" title="OrderPilot">
                 <span class="brand-mark"><?= icon('package', 22) ?></span>
                 <span>
                     <span class="brand-name d-block">OrderPilot</span>
@@ -39,14 +40,25 @@ $menu = [
 
             <nav class="side-nav">
                 <?php foreach ($menu as $group => $links): ?>
-                    <div class="side-group">
-                        <div class="side-title"><?= e($group) ?></div>
-                        <?php foreach ($links as [$href, $label, $iconName, $exact]): ?>
-                            <?php $on = $exact ? $path === $href : str_starts_with($path, $href); ?>
-                            <a class="side-link <?= $on ? 'active' : '' ?>" href="<?= $href ?>" <?= $on ? 'aria-current="page"' : '' ?>>
-                                <?= icon($iconName) ?><span><?= e($label) ?></span>
-                            </a>
-                        <?php endforeach; ?>
+                    <?php
+                    $groupId = 'grp-' . strtolower($group);
+                    $hasActive = false;
+                    foreach ($links as [$href, , , $exact]) {
+                        if ($exact ? $path === $href : str_starts_with($path, $href)) { $hasActive = true; }
+                    }
+                    ?>
+                    <div class="side-group <?= $hasActive ? 'open' : '' ?>">
+                        <button type="button" class="side-title" data-group="<?= e($group) ?>" aria-expanded="<?= $hasActive ? 'true' : 'false' ?>" aria-controls="<?= $groupId ?>">
+                            <span><?= e($group) ?></span><?= icon('chevron', 14) ?>
+                        </button>
+                        <div class="side-items" id="<?= $groupId ?>"><div class="side-items-inner">
+                            <?php foreach ($links as [$href, $label, $iconName, $exact]): ?>
+                                <?php $on = $exact ? $path === $href : str_starts_with($path, $href); ?>
+                                <a class="side-link <?= $on ? 'active' : '' ?>" href="<?= $href ?>" title="<?= e($label) ?>" <?= $on ? 'aria-current="page"' : '' ?>>
+                                    <?= icon($iconName) ?><span><?= e($label) ?></span>
+                                </a>
+                            <?php endforeach; ?>
+                        </div></div>
                     </div>
                 <?php endforeach; ?>
             </nav>
@@ -69,9 +81,13 @@ $menu = [
         <div class="main">
             <header class="topbar">
                 <button type="button" class="icon-btn" id="menuToggle" aria-label="Open menu" aria-controls="sidebar"><?= icon('menu', 22) ?></button>
+                <button type="button" class="icon-btn" id="sideToggle" aria-label="Shrink or expand the menu" title="Shrink or expand the menu"><?= icon('panel', 20) ?></button>
                 <span class="mobile-brand">OrderPilot</span>
                 <div class="today"><strong><?= date('l') ?></strong>, <?= date('j F Y') ?></div>
                 <div class="ms-auto d-flex align-items-center gap-2">
+                    <button type="button" class="icon-btn theme-btn" id="themeToggle" aria-label="Switch to dark theme" title="Dark or light theme">
+                        <span class="when-light"><?= icon('moon', 20) ?></span><span class="when-dark"><?= icon('sun', 20) ?></span>
+                    </button>
                     <?php if (!str_starts_with($path, '/orders')): ?>
                         <a class="btn btn-primary btn-sm" href="/orders/new"><?= icon('plus', 16) ?> New order</a>
                     <?php endif; ?>

@@ -50,7 +50,15 @@ $cards = [
 <script nonce="<?= nonce() ?>">
 const data = <?= json_encode($charts, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 const palette = ['#0a7391', '#17b3a3', '#f2a33a', '#e2605a', '#7a6ee0', '#5ab0e8', '#9aa8b6', '#2f8f5b'];
-const ink = '#5a6b7e', grid = 'rgba(15, 34, 54, 0.07)';
+// Chart text, grid lines and the gap between doughnut slices follow the light/dark theme
+function themeColours() {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    return dark
+        ? { ink: '#9fb0c3', grid: 'rgba(255, 255, 255, 0.09)', edge: '#18232f' }
+        : { ink: '#5a6b7e', grid: 'rgba(15, 34, 54, 0.07)', edge: '#ffffff' };
+}
+let colours = themeColours();
+const ink = colours.ink, grid = colours.grid;
 
 Chart.defaults.font.family = 'Inter, "Segoe UI", system-ui, sans-serif';
 Chart.defaults.font.size = 12;
@@ -100,7 +108,7 @@ onVisible('chartDays', (el) => {
 
 onVisible('chartStatus', (el) => new Chart(el, {
     type: 'doughnut',
-    data: { labels: data.statusLabels, datasets: [{ data: data.statusValues, backgroundColor: palette, borderColor: '#fff', borderWidth: 3, hoverOffset: 6 }] },
+    data: { labels: data.statusLabels, datasets: [{ data: data.statusValues, backgroundColor: palette, borderColor: colours.edge, borderWidth: 3, hoverOffset: 6 }] },
     options: { cutout: '66%', plugins: { legend: { position: 'bottom' } } }
 }));
 
@@ -112,7 +120,20 @@ onVisible('chartState', (el) => new Chart(el, {
 
 onVisible('chartPayment', (el) => new Chart(el, {
     type: 'doughnut',
-    data: { labels: data.paymentLabels, datasets: [{ data: data.paymentValues, backgroundColor: ['#0a7391', '#f2a33a', '#7a6ee0'], borderColor: '#fff', borderWidth: 3, hoverOffset: 6 }] },
+    data: { labels: data.paymentLabels, datasets: [{ data: data.paymentValues, backgroundColor: ['#0a7391', '#f2a33a', '#7a6ee0'], borderColor: colours.edge, borderWidth: 3, hoverOffset: 6 }] },
     options: { cutout: '66%', plugins: { legend: { position: 'bottom' } } }
 }));
+
+window.addEventListener('themechange', () => {
+    colours = themeColours();
+    Chart.defaults.color = colours.ink;
+    Object.values(Chart.instances).forEach((chart) => {
+        chart.options.color = colours.ink;
+        Object.values(chart.options.scales || {}).forEach((scale) => {
+            if (scale.grid && scale.grid.display !== false && scale.grid.drawOnChartArea !== false) { scale.grid.color = colours.grid; }
+        });
+        if (chart.config.type === 'doughnut') { chart.data.datasets.forEach((set) => { set.borderColor = colours.edge; }); }
+        chart.update('none');
+    });
+});
 </script>

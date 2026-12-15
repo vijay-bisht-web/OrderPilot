@@ -150,4 +150,62 @@
         dialog.style.setProperty('--ox', 'calc(50% + ' + Math.round(r.left + r.width / 2 - window.innerWidth / 2) + 'px)');
         dialog.style.setProperty('--oy', Math.round(r.top + r.height / 2 - 28) + 'px');
     });
+
+    // 5. Sidebar dropdown groups, icon-only sidebar, dark/light theme -------------------
+    var root = document.documentElement;
+    function store(key, value) { try { if (value === null) { localStorage.removeItem(key); } else { localStorage.setItem(key, value); } } catch (e) { /* private window: just don't remember */ } }
+    function read(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+
+    var saved = {};
+    try { saved = JSON.parse(read('op-groups') || '{}') || {}; } catch (e) { saved = {}; }
+
+    document.querySelectorAll('.side-group').forEach(function (group) {
+        var button = group.querySelector('.side-title');
+        if (!button) { return; }
+        var name = button.getAttribute('data-group');
+        if (saved[name] === true && !group.classList.contains('open')) { group.classList.add('open'); button.setAttribute('aria-expanded', 'true'); }
+
+        button.addEventListener('click', function () {
+            var open = group.classList.toggle('open');
+            button.setAttribute('aria-expanded', open ? 'true' : 'false');
+            saved[name] = open;
+            store('op-groups', JSON.stringify(saved));
+        });
+    });
+
+    // Switch animations on only after the first paint, so saved states don't visibly "slide" on every page load
+    requestAnimationFrame(function () { requestAnimationFrame(function () { root.classList.remove('no-anim'); }); });
+
+    var sideToggle = document.getElementById('sideToggle');
+    if (sideToggle) {
+        sideToggle.addEventListener('click', function () {
+            var mini = root.classList.toggle('side-mini');
+            store('op-side', mini ? 'mini' : null);
+        });
+    }
+
+    var themeButton = document.getElementById('themeToggle');
+    function showTheme(theme) {
+        root.setAttribute('data-theme', theme);
+        root.setAttribute('data-bs-theme', theme);
+        if (themeButton) {
+            var next = theme === 'dark' ? 'light' : 'dark';
+            themeButton.setAttribute('aria-label', 'Switch to ' + next + ' theme');
+            themeButton.setAttribute('title', 'Switch to ' + next + ' theme');
+        }
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) { meta.setAttribute('content', theme === 'dark' ? '#0b1420' : '#e9f1f9'); }
+    }
+    showTheme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+
+    if (themeButton) {
+        themeButton.addEventListener('click', function () {
+            var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            root.classList.add('theme-anim');
+            showTheme(next);
+            store('op-theme', next);
+            window.dispatchEvent(new Event('themechange'));
+            setTimeout(function () { root.classList.remove('theme-anim'); }, 350);
+        });
+    }
 })();

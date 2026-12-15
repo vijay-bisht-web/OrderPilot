@@ -69,6 +69,12 @@ The Shipments page also has a **Refresh tracking** button.
 It empties the database it runs on, so it refuses any name that does not end in `_test`.
 Expect `0 failed` at the end.
 
+## Look and feel
+
+- **Dark / light theme:** the moon or sun button in the top bar. Your choice is remembered in this browser. Invoices and PDFs always stay black on white.
+- **Sidebar:** click a section name (Sales, Shipping...) to open or close it; the section of the page you are on opens by itself.
+  The panel button in the top bar shrinks the sidebar to icons only (hover an icon to see its name). Both choices are remembered.
+
 ## Security
 
 What is built in, in plain words:

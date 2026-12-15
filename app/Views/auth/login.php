@@ -7,6 +7,7 @@
     <meta name="robots" content="noindex, nofollow">
     <link href="<?= asset('vendor/bootstrap/bootstrap.min.css') ?>" rel="stylesheet">
     <link href="<?= asset('css/app.css') ?>" rel="stylesheet">
+    <?php require __DIR__ . '/../partials/theme_boot.php'; ?>
 </head>
 <body>
     <div class="bg-mesh"></div>
