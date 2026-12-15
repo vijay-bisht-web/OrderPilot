@@ -14,7 +14,7 @@
     </style>
 </head>
 <body>
-    <p class="noprint" style="text-align:center"><button onclick="window.print()">Print</button></p>
+    <p class="noprint" style="text-align:center"><button data-print>Print</button></p>
     <?php foreach ($labels as $l): ?>
         <div class="label">
             <h2>Delhivery</h2>
@@ -38,11 +38,13 @@
             </div>
         </div>
     <?php endforeach; ?>
-    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
-    <script>
+    <script src="<?= asset('vendor/jsbarcode/JsBarcode.all.min.js') ?>"></script>
+    <script nonce="<?= nonce() ?>">
         document.querySelectorAll('.barcode').forEach(svg => {
             JsBarcode(svg, svg.dataset.awb, { format: 'CODE128', displayValue: false, height: 60, margin: 0 });
         });
+    
+        document.addEventListener('click', function (e) { if (e.target.closest('[data-print]')) { window.print(); } });
     </script>
 </body>
 </html>

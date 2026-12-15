@@ -1,3 +1,5 @@
 .env
 storage/logs/*
 !storage/logs/.gitkeep
+storage/backups/*
+!storage/backups/.gitkeep

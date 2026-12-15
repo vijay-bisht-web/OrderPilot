@@ -52,6 +52,36 @@
         requestAnimationFrame(frame);
     });
 
+    // 2b. Behaviour that used to be inline onclick/onchange (the security policy blocks inline handlers)
+    //     Registered before the busy-state listener so a cancelled confirm never marks the form as sent.
+    document.addEventListener('submit', function (e) {
+        var question = e.target.getAttribute && e.target.getAttribute('data-confirm');
+        if (question && !window.confirm(question)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }
+    }, true);
+
+    document.addEventListener('change', function (e) {
+        var el = e.target;
+        if (el.hasAttribute && el.hasAttribute('data-autosubmit') && el.form) {
+            if (el.type === 'file' && !el.files.length) { return; }
+            if (el.form.requestSubmit) { el.form.requestSubmit(); } else { el.form.submit(); }
+        }
+        if (el.hasAttribute && el.hasAttribute('data-toggle-all')) {
+            document.querySelectorAll(el.getAttribute('data-toggle-all')).forEach(function (box) { box.checked = el.checked; });
+        }
+    });
+
+    document.addEventListener('click', function (e) {
+        var pick = e.target.closest && e.target.closest('[data-pick-file]');
+        if (pick && pick.form) {
+            var input = pick.form.querySelector('input[type=file]');
+            if (input) { input.click(); }
+        }
+        if (e.target.closest && e.target.closest('[data-print]')) { window.print(); }
+    });
+
     // 3. Instant feedback --------------------------------------------------
     var bar = document.getElementById('progress');
     function startProgress() {

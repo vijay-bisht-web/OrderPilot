@@ -46,8 +46,8 @@ $cards = [
     <div class="col-lg-6"><div class="card h-100"><div class="card-body"><h2 class="h6">COD vs prepaid</h2><div class="chart-box round"><canvas id="chartPayment"></canvas></div></div></div></div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script>
+<script src="<?= asset('vendor/chartjs/chart.umd.js') ?>"></script>
+<script nonce="<?= nonce() ?>">
 const data = <?= json_encode($charts, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 const palette = ['#0a7391', '#17b3a3', '#f2a33a', '#e2605a', '#7a6ee0', '#5ab0e8', '#9aa8b6', '#2f8f5b'];
 const ink = '#5a6b7e', grid = 'rgba(15, 34, 54, 0.07)';

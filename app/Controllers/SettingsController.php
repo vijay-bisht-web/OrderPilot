@@ -82,6 +82,7 @@ class SettingsController
             [$ok, $message] = [false, $exception->getMessage()];
         }
 
+        logActivity('integration_tested', 'integration', $id, $ok ? 'ok' : 'failed');
         Integrations::setStatus($id, ($ok ? 'OK: ' : 'Failed: ') . $message);
         flash($ok ? 'success' : 'danger', $row['label'] . ': ' . $message);
         redirect('/settings');
@@ -99,6 +100,7 @@ class SettingsController
         }
 
         set_time_limit(300);
+        logActivity('integration_sync', 'integration', $id);
 
         try {
             $result = SyncService::syncIntegration(getConnection(), $id);

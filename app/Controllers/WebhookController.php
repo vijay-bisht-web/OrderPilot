@@ -20,20 +20,38 @@ class WebhookController
 
     private function receive(string $provider, string $secretKey, string $signatureHeader, string $idHeader): void
     {
+        // Cheap protection first: limit how often one address can knock, and how big a message may be
+        if (!RateLimit::hit('webhook:' . clientIp(), 120, 60)) {
+            header('Retry-After: 60');
+            http_response_code(429);
+            exit;
+        }
+
+        if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 1024 * 1024) {
+            http_response_code(413);
+            exit;
+        }
+
         $integrationId = (int) ($_GET['i'] ?? 0);
         $row           = Integrations::row($integrationId);
 
         if (!$row || $row['provider'] !== $provider || !$row['is_active']) {
-            http_response_code(404);
+            http_response_code(401);   // same answer as a bad signature, so strangers cannot learn which ids exist
             exit;
         }
 
         $secret = (string) (Integrations::config($integrationId)[$secretKey] ?? '');
-        $body   = (string) file_get_contents('php://input');
+        $body   = (string) file_get_contents('php://input', false, null, 0, 1024 * 1024 + 1);
+
+        if (strlen($body) > 1024 * 1024) {
+            http_response_code(413);
+            exit;
+        }
 
         if ($secret === '') {
-            http_response_code(403);
-            exit('Webhook secret is not set in Settings.');
+            writeErrorLog('Webhook received but no webhook secret is saved for integration ' . $integrationId);
+            http_response_code(401);
+            exit;
         }
 
         $expected = base64_encode(hash_hmac('sha256', $body, $secret, true));
@@ -73,6 +91,8 @@ class WebhookController
             SyncService::syncIntegration($db, $integrationId);
         } catch (Throwable $exception) {
             writeErrorLog('Webhook sync failed: ' . $exception->getMessage());
+            // Forget this event so the store's automatic retry is processed instead of being dropped as a duplicate
+            $db->prepare('DELETE FROM webhook_events WHERE source = ? AND event_id = ?')->execute([$provider, $eventId]);
         }
 
         exit;

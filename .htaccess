@@ -1,0 +1,8 @@
+# Only needed if Apache is ever pointed at the project folder instead of public/ (it should not be).
+# Hides secrets and version-control files even then.
+<FilesMatch "^(\.|README|composer|package)">
+    Require all denied
+</FilesMatch>
+<IfModule mod_alias.c>
+    RedirectMatch 404 "/\.git"
+</IfModule>

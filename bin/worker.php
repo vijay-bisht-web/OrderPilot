@@ -50,5 +50,6 @@ if (in_array($task, ['sync', 'all'], true)) {
 $db->exec("DELETE FROM api_logs WHERE created_at < (NOW() - INTERVAL 30 DAY)");
 $db->exec("DELETE FROM webhook_events WHERE received_at < (NOW() - INTERVAL 14 DAY)");
 $db->exec("DELETE FROM login_attempts WHERE attempted_at < (NOW() - INTERVAL 2 DAY)");
+$db->exec("DELETE FROM rate_limits WHERE window_start < (NOW() - INTERVAL 1 DAY)");
 
 flock($lock, LOCK_UN);

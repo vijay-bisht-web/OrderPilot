@@ -25,16 +25,16 @@ pincode.addEventListener('input', async () => {
     }
 
     try {
-        const response = await fetch('https://api.postalpincode.in/pincode/' + pin);
-        const [result] = await response.json();
+        const response = await fetch('/customers/pincode?pin=' + pin, { credentials: 'same-origin' });
+        const result = await response.json();
 
         // Ignore the reply if the pincode changed while we waited
-        if (pin !== pincode.value.trim() || result.Status !== 'Success') {
+        if (pin !== pincode.value.trim() || !result.ok) {
             return;
         }
 
-        fill(city, result.PostOffice[0].District);
-        fill(state, result.PostOffice[0].State);
+        fill(city, result.city);
+        fill(state, result.state);
     } catch (error) {
         console.log('Pincode lookup failed. Enter city and state manually.');
     }

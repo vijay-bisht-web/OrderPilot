@@ -46,8 +46,8 @@ class HttpClient
                 ? (self::$fake)(['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $body])
                 : self::curl($method, $url, $headers, $body, (int) ($options['timeout'] ?? 30));
 
-            $result += ['status' => 0, 'body' => '', 'error' => null, 'headers' => []];
-            $temporary = $result['status'] === 0 || $result['status'] === 429 || $result['status'] >= 500;
+            $result += ['status' => 0, 'body' => '', 'error' => null, 'headers' => [], 'blocked' => false];
+            $temporary = !$result['blocked'] && ($result['status'] === 0 || $result['status'] === 429 || $result['status'] >= 500);
 
             if ($temporary && $attempt <= $retries && empty($options['no_retry'])) {
                 if (self::$sleep) {
@@ -68,8 +68,81 @@ class HttpClient
         return $result;
     }
 
+    /**
+     * Server-side request forgery guard. Store addresses typed into Settings are fetched by OUR server,
+     * so on a live server we refuse anything that is not plain http(s) to a public internet address
+     * (no 127.0.0.1, 192.168.x.x, 10.x.x.x, cloud metadata 169.254.x.x, etc.).
+     * Returns [error, pinnedIp]. On a developer PC (APP_ENV=local) private addresses are allowed.
+     */
+    public static function checkDestination(string $url): array
+    {
+        $parts  = parse_url($url);
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host   = (string) ($parts['host'] ?? '');
+
+        if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+            return ['Only http and https addresses are allowed.', null];
+        }
+
+        if (defined('APP_ENV') && APP_ENV === 'local') {
+            return [null, null];
+        }
+
+        if ($scheme !== 'https') {
+            return ['Live servers may only call https addresses.', null];
+        }
+
+        $host = trim($host, '[]');
+        $ips  = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : array_unique(array_merge(
+            array_column(@dns_get_record($host, DNS_A) ?: [], 'ip'),
+            array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6')
+        ));
+
+        if (!$ips) {
+            return ['That address could not be found.', null];
+        }
+
+        foreach ($ips as $ip) {
+            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) || self::inExtraBlockedRange($ip)) {
+                return ['That address points inside a private network, so it is blocked.', null];
+            }
+        }
+
+        return [null, $ips[0]];
+    }
+
+    /** Ranges PHP's built-in "private/reserved" flags miss: carrier-grade NAT, IPv6 translation and 6to4 forms. */
+    private static function inExtraBlockedRange(string $ip): bool
+    {
+        $packed = inet_pton($ip);
+
+        if ($packed === false) {
+            return true;
+        }
+
+        if (strlen($packed) === 4) {
+            return (ord($packed[0]) === 100 && (ord($packed[1]) & 0xC0) === 0x40);   // 100.64.0.0/10
+        }
+
+        $hex = bin2hex($packed);
+
+        // IPv4 hidden inside IPv6 (::ffff:a.b.c.d and 64:ff9b::/96): judge the embedded IPv4 address
+        if (str_starts_with($hex, '00000000000000000000ffff') || str_starts_with($hex, '0064ff9b0000000000000000')) {
+            $v4 = inet_ntop(hex2bin(substr($hex, 24)));
+            return !filter_var($v4, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) || self::inExtraBlockedRange($v4);
+        }
+
+        return str_starts_with($hex, '2002');   // 2002::/16 (6to4)
+    }
+
     private static function curl(string $method, string $url, array $headers, ?string $body, int $timeout): array
     {
+        [$blocked, $pinnedIp] = self::checkDestination($url);
+
+        if ($blocked) {
+            return ['status' => 0, 'body' => '', 'error' => $blocked, 'headers' => [], 'blocked' => true];
+        }
+
         $responseHeaders = [];
         $handle = curl_init($url);
 
@@ -80,6 +153,8 @@ class HttpClient
             CURLOPT_TIMEOUT        => $timeout,
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROTOCOLS      => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_MAXFILESIZE    => 10 * 1024 * 1024,
             CURLOPT_HEADERFUNCTION => function ($curl, $line) use (&$responseHeaders) {
                 $parts = explode(':', $line, 2);
                 if (count($parts) === 2) {
@@ -91,6 +166,12 @@ class HttpClient
 
         if ($body !== null) {
             curl_setopt($handle, CURLOPT_POSTFIELDS, $body);
+        }
+
+        if ($pinnedIp !== null) {   // connect to the address we just checked, so DNS cannot change its answer meanwhile
+            $parts = parse_url($url);
+            $port  = $parts['port'] ?? 443;
+            curl_setopt($handle, CURLOPT_RESOLVE, [$parts['host'] . ':' . $port . ':' . $pinnedIp]);
         }
 
         $responseBody = curl_exec($handle);

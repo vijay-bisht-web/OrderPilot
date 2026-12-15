@@ -33,6 +33,7 @@ class ProductController
 
         $statement = getConnection()->prepare('INSERT INTO products (name, description) VALUES (?, ?)');
         $statement->execute([$name, $description]);
+        logActivity('product_created', 'product', (int) getConnection()->lastInsertId(), mb_substr($name, 0, 100));
 
         header('Location: /products');
         exit;
@@ -88,6 +89,7 @@ class ProductController
                 'INSERT INTO product_variants (product_id, sku, size, colour, price, gst_percent, stock)
                  VALUES (?, ?, ?, ?, ?, ?, ?)'
             )->execute([$productId, $sku, $size, $colour, $price, $gst, $stock]);
+            logActivity('variant_created', 'product', $productId, $sku);
         } catch (PDOException $exception) {
             if ($exception->getCode() !== '23000') {
                 throw $exception;
@@ -103,6 +105,7 @@ class ProductController
     /** Downloads every product variant as CSV. */
     public function export(): void
     {
+        logActivity('export', 'products');
         $rows = getConnection()->query(
             'SELECT p.name, p.description, v.sku, v.size, v.colour, v.price, v.gst_percent, v.stock, p.is_active
              FROM product_variants v

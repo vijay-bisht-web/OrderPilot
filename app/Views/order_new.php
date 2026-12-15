@@ -8,6 +8,7 @@
     <div class="col-lg-7">
         <form method="post" action="/orders" class="card card-body" id="orderForm">
             <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+            <input type="hidden" name="order_token" value="<?= e($orderToken) ?>">
 
             <label class="form-label">Customer</label>
             <select name="customer_id" class="form-select mb-3" required>
@@ -71,7 +72,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="<?= nonce() ?>">
 const form = document.getElementById('orderForm');
 const includeGst = <?= $company['prices_include_gst'] ? 'true' : 'false' ?>;
 const money = n => '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

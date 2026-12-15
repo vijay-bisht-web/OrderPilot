@@ -385,5 +385,72 @@ check('shopify secret never in api log', (int) scalar("SELECT COUNT(*) FROM api_
 
 HttpClient::$fake = null;
 
+// ---------------------------------------------------------------- Security: rate limiter
+check('rate limit allows up to the max', RateLimit::hit('t1', 3, 60) && RateLimit::hit('t1', 3, 60) && RateLimit::hit('t1', 3, 60));
+check('rate limit blocks the next one', RateLimit::hit('t1', 3, 60) === false);
+check('rate limit keys are separate', RateLimit::hit('t2', 3, 60) === true);
+RateLimit::clear('t1');
+check('rate limit clear resets', RateLimit::hit('t1', 3, 60) === true);
+$db->exec("UPDATE rate_limits SET window_start = (NOW() - INTERVAL 2 HOUR)");
+check('rate limit window expires', RateLimit::hit('t2', 1, 60) === true);
+
+// ---------------------------------------------------------------- Security: authenticator codes (RFC 6238 test vector)
+$rfc = TotpAuth::base32Encode('12345678901234567890');
+check('totp matches RFC 6238 vector', TotpAuth::codeAt($rfc, intdiv(59, 30)) === '287082');
+check('totp base32 round trip', TotpAuth::base32Decode(TotpAuth::base32Encode("hello\x00\xff")) === "hello\x00\xff");
+$secret = TotpAuth::newSecret();
+$now    = 1_800_000_000;
+$code   = TotpAuth::codeAt($secret, intdiv($now, 30));
+check('totp accepts the current code', TotpAuth::verify($secret, $code, null, $now) === intdiv($now, 30));
+check('totp accepts one step of clock drift', TotpAuth::verify($secret, TotpAuth::codeAt($secret, intdiv($now, 30) - 1), null, $now) !== null);
+check('totp rejects two steps old', TotpAuth::verify($secret, TotpAuth::codeAt($secret, intdiv($now, 30) - 3), null, $now) === null);
+check('totp rejects a replayed code', TotpAuth::verify($secret, $code, intdiv($now, 30), $now) === null);
+check('totp rejects junk', TotpAuth::verify($secret, 'abcdef', null, $now) === null && TotpAuth::verify($secret, '12345', null, $now) === null);
+
+// ---------------------------------------------------------------- Security: outbound address guard (live servers)
+// APP_ENV is "local" in tests, so check the live rules by running them in a child process
+$probe = function (string $url): string {
+    $script = 'define("APP_ENV","production"); require ' . var_export(ROOT_PATH . '/app/Core/HttpClient.php', true)
+            . '; echo json_encode(HttpClient::checkDestination(' . var_export($url, true) . '));';
+    return (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($script));
+};
+foreach (['https://127.0.0.1/x', 'https://10.0.0.5/', 'https://192.168.1.1/', 'https://169.254.169.254/latest/meta-data', 'https://[::1]/', 'http://example.com/', 'ftp://example.com/', 'file:///etc/passwd', 'gopher://127.0.0.1:25/', 'https://100.100.100.200/', 'https://[::ffff:127.0.0.1]/', 'https://[64:ff9b::7f00:1]/', 'https://[2002:7f00:1::1]/'] as $bad) {
+    check('blocked destination ' . $bad, json_decode($probe($bad), true)[0] !== null, $probe($bad));
+}
+check('public https address passes the shape check', json_decode($probe('https://8.8.8.8/'), true)[0] === null);
+
+// ---------------------------------------------------------------- Security: CSV upload checks
+$tmp = tempnam(sys_get_temp_dir(), 'csv');
+file_put_contents($tmp, "name,phone\nA,123\n");
+[$rows, $problem] = csvRead(['error' => 0, 'name' => 'ok.csv', 'size' => filesize($tmp), 'tmp_name' => $tmp], ['name', 'phone']);
+check('plain csv accepted', $problem === '' && count($rows) === 1);
+file_put_contents($tmp, "name,phone\nA,\0\0\0\n");
+[, $problem] = csvRead(['error' => 0, 'name' => 'x.csv', 'size' => filesize($tmp), 'tmp_name' => $tmp], ['name', 'phone']);
+check('csv with binary bytes refused', $problem !== '');
+file_put_contents($tmp, "\x89PNG\r\n\x1a\n" . str_repeat("\0", 20));
+[, $problem] = csvRead(['error' => 0, 'name' => 'photo.csv', 'size' => filesize($tmp), 'tmp_name' => $tmp], ['name']);
+check('image renamed to .csv refused', $problem !== '');
+file_put_contents($tmp, "name,phone\nA,123\n");
+[, $problem] = csvRead(['error' => 0, 'name' => 'shell.php', 'size' => filesize($tmp), 'tmp_name' => $tmp], ['name']);
+check('wrong extension refused', $problem !== '');
+file_put_contents($tmp, "name,phone\n" . str_repeat('x', 5000) . ",1\n");
+[$rows] = csvRead(['error' => 0, 'name' => 'long.csv', 'size' => filesize($tmp), 'tmp_name' => $tmp], ['name', 'phone']);
+check('very long cell is cut', mb_strlen(array_values($rows)[0]['name']) === 1000);
+unlink($tmp);
+
+// ---------------------------------------------------------------- Security: misc
+check('csv formula cells neutralised', csvSafe('=HYPERLINK("x")') === "'=HYPERLINK(\"x\")" && csvSafe('+1') === "'+1" && csvSafe('@a') === "'@a");
+check('log redaction hides secrets in query and json', !str_contains(HttpClient::redact('a?token=abc12345&x=1 {"password":"hunter22"}'), 'abc12345') && !str_contains(HttpClient::redact('{"password":"hunter22"}'), 'hunter22'));
+check('client ip ignores forged proxy header by default', (function () {
+    $_SERVER['REMOTE_ADDR'] = '203.0.113.9'; $_SERVER['HTTP_X_FORWARDED_FOR'] = '1.2.3.4';
+    return clientIp() === '203.0.113.9';
+})());
+putenv('TRUST_PROXY=true');
+check('client ip uses the proxy entry only when trusted', clientIp() === '1.2.3.4');
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '6.6.6.6, 1.2.3.4';
+check('client ip takes the last (proxy-added) entry', clientIp() === '1.2.3.4');
+putenv('TRUST_PROXY');
+unset($_SERVER['HTTP_X_FORWARDED_FOR']);
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

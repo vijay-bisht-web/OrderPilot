@@ -69,6 +69,7 @@ class ReportController
     /** One row per day: orders, sales, GST, delivered, cancelled, returned. */
     public function export(): void
     {
+        logActivity('export', 'report');
         [$from, $to] = $this->range();
 
         $statement = getConnection()->prepare(

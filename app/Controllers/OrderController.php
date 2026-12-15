@@ -144,13 +144,28 @@ class OrderController
 
         $company = require __DIR__ . '/../../config/company.php';
 
-        $this->render('order_new', compact('customers', 'variants', 'error', 'company'));
+        // One-time token: a double-click, refresh or Back-and-resubmit cannot create the same order twice
+        $orderToken = bin2hex(random_bytes(16));
+        $_SESSION['order_tokens'][$orderToken] = time();
+        $_SESSION['order_tokens'] = array_slice($_SESSION['order_tokens'], -20, null, true);
+
+        $this->render('order_new', compact('customers', 'variants', 'error', 'company', 'orderToken'));
     }
 
     public function store(): void
     {
         checkCsrf();
         $db = getConnection();
+
+        $token = (string) ($_POST['order_token'] ?? '');
+
+        if ($token === '' || !isset($_SESSION['order_tokens'][$token])) {
+            flash('info', 'That order form was already used or has expired, so nothing new was saved. Check the list below.');
+            header('Location: /orders');
+            exit;
+        }
+
+        unset($_SESSION['order_tokens'][$token]);
 
         try {
             $db->beginTransaction();
@@ -170,7 +185,7 @@ class OrderController
                 }
             }
 
-            OrderService::create(
+            $newOrderId = OrderService::create(
                 $db,
                 $customer,
                 $lines,
@@ -180,6 +195,7 @@ class OrderController
             );
 
             $db->commit();
+            logActivity('order_created', 'order', $newOrderId, count($lines) . ' line(s)');
         } catch (InvalidArgumentException $exception) {
             $db->rollBack();
             $this->create($exception->getMessage());
@@ -219,6 +235,7 @@ class OrderController
     /** Downloads orders as CSV. Uses the same filters as the list (search, status, payment, source, dates). */
     public function export(): void
     {
+        logActivity('export', 'orders');
         $db = getConnection();
         [$where, $params] = $this->filters();
 

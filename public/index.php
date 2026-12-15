@@ -4,6 +4,26 @@ require __DIR__ . '/../app/bootstrap.php';
 
 $router = new Router();
 
+// Health check for uptime monitors: no login, no details, only "is the app and database alive"
+if (parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) === '/health') {
+    header('Content-Type: application/json');
+    try {
+        getConnection()->query('SELECT 1');
+        echo json_encode(['status' => 'ok']);
+    } catch (Throwable $exception) {
+        http_response_code(503);
+        echo json_encode(['status' => 'down']);
+    }
+    exit;
+}
+
+// Every form submission must carry the secret token, except store webhooks (they use signatures instead).
+// Checked here once, so a new page can never forget it.
+if ($_SERVER['REQUEST_METHOD'] === 'POST'
+    && !in_array(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), ['/webhooks/shopify', '/webhooks/woocommerce'], true)) {
+    checkCsrf();
+}
+
 /** Registers a page that needs login: GET or POST, controller class and method. */
 $page = function (string $method, string $path, string $controller, string $action, ?callable $args = null) use ($router): void {
     $router->{strtolower($method)}($path, function () use ($controller, $action, $args) {
@@ -26,6 +46,7 @@ $page('POST', '/products/variants', 'ProductController', 'storeVariant');
 $page('GET', '/customers', 'CustomerController', 'index');
 $page('GET', '/customers/export', 'CustomerController', 'export');
 $page('POST', '/customers', 'CustomerController', 'store');
+$page('GET', '/customers/pincode', 'CustomerController', 'pincode');
 
 // Orders
 $page('GET', '/orders', 'OrderController', 'index');
@@ -67,6 +88,13 @@ $page('POST', '/returns/create', 'ReturnController', 'create');
 $page('POST', '/returns/status', 'ReturnController', 'setStatus');
 $page('POST', '/refunds/create', 'ReturnController', 'refund');
 
+// Account and security
+$page('GET', '/account', 'AccountController', 'index');
+$page('POST', '/account/password', 'AccountController', 'changePassword');
+$page('POST', '/account/2fa/start', 'AccountController', 'startTwoFactor');
+$page('POST', '/account/2fa/enable', 'AccountController', 'enableTwoFactor');
+$page('POST', '/account/2fa/disable', 'AccountController', 'disableTwoFactor');
+
 // Reports, logs, settings
 $page('GET', '/reports', 'ReportController', 'index');
 $page('GET', '/reports/export', 'ReportController', 'export');
@@ -85,6 +113,8 @@ $router->post('/webhooks/woocommerce', fn () => (new WebhookController())->wooco
 // Login and logout
 $router->get('/login', fn () => (new AuthController())->showLogin());
 $router->post('/login', fn () => (new AuthController())->login());
+$router->get('/login/2fa', fn () => (new AuthController())->showTwoFactor());
+$router->post('/login/2fa', fn () => (new AuthController())->verifyTwoFactor());
 $router->post('/logout', fn () => (new AuthController())->logout());
 
 $router->dispatch($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI']);

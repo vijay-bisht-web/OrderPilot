@@ -10,8 +10,8 @@ $exportUrl = '/' . $bulkType . '/export';
     <form method="post" action="/import" enctype="multipart/form-data" class="m-0">
         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
         <input type="hidden" name="type" value="<?= e($bulkType) ?>">
-        <input type="file" name="file" accept=".csv" class="d-none" onchange="this.form.submit()">
-        <button type="button" class="btn btn-outline-primary btn-sm" onclick="this.form.file.click()">Import CSV</button>
+        <input type="file" name="file" accept=".csv" class="d-none" data-autosubmit>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-pick-file>Import CSV</button>
     </form>
 
     <a href="/import/template?type=<?= e($bulkType) ?>" class="btn btn-outline-secondary btn-sm">Template</a>

@@ -23,7 +23,6 @@ class Router
             return;
         }
 
-        http_response_code(404);
-        echo 'Page not found';
+        errorPage(404, 'Page not found', 'That page does not exist or has moved.');
     }
 }

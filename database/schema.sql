@@ -3,6 +3,11 @@ CREATE TABLE admins (
     name          VARCHAR(100) NOT NULL,
     email         VARCHAR(150) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
+    totp_secret_enc TEXT NULL,
+    totp_enabled TINYINT(1) NOT NULL DEFAULT 0,
+    totp_last_step BIGINT NULL,
+    recovery_codes TEXT NULL,
+    password_changed_at DATETIME NULL,
     created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -266,4 +271,11 @@ CREATE TABLE webhook_events (
     event_id    VARCHAR(100) NOT NULL,
     received_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uq_webhook (source, event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE rate_limits (
+    bucket       CHAR(64) NOT NULL PRIMARY KEY,
+    hits         INT UNSIGNED NOT NULL DEFAULT 0,
+    window_start DATETIME NOT NULL,
+    INDEX idx_rate_window (window_start)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

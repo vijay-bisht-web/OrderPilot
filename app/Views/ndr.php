@@ -54,7 +54,7 @@
 
                     <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#edit<?= $c['id'] ?>">Fix details</button>
 
-                    <form method="post" action="/ndr/resolve" class="m-0" onsubmit="return confirm('Close this case without telling Delhivery?')">
+                    <form method="post" action="/ndr/resolve" class="m-0" data-confirm="Close this case without telling Delhivery?">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="case_id" value="<?= $c['id'] ?>">
                         <button class="btn btn-sm btn-outline-dark">Mark solved</button>

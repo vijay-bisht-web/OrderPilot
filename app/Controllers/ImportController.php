@@ -86,6 +86,7 @@ class ImportController
             flash('danger', 'Nothing was imported: ' . count($errors) . ' problem(s) found. Fix them and upload the file again.');
         } else {
             $db->commit();
+            logActivity('import', $type, null, $message);
             flash('success', $message);
         }
 

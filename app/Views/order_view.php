@@ -70,7 +70,7 @@ $latest = $shipments[0] ?? null;
                     <form method="post" action="/shipments/track"><input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>"><input type="hidden" name="id" value="<?= $latest['id'] ?>"><input type="hidden" name="back" value="<?= e($back) ?>"><button class="btn btn-sm btn-outline-secondary">Refresh tracking</button></form>
                     <a class="btn btn-sm btn-outline-secondary" target="_blank" href="/shipments/label?ids=<?= $latest['id'] ?>">Print label</a>
                     <?php if ($active): ?>
-                        <form method="post" action="/shipments/cancel" onsubmit="return confirm('Cancel this shipment at Delhivery?')"><input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>"><input type="hidden" name="id" value="<?= $active['id'] ?>"><input type="hidden" name="back" value="<?= e($back) ?>"><button class="btn btn-sm btn-outline-danger">Cancel shipment</button></form>
+                        <form method="post" action="/shipments/cancel" data-confirm="Cancel this shipment at Delhivery?"><input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>"><input type="hidden" name="id" value="<?= $active['id'] ?>"><input type="hidden" name="back" value="<?= e($back) ?>"><button class="btn btn-sm btn-outline-danger">Cancel shipment</button></form>
                     <?php endif; ?>
                 </div>
                 <?php if ($scans): ?>
@@ -159,7 +159,7 @@ $latest = $shipments[0] ?? null;
     </div>
 </div>
 
-<script>
+<script nonce="<?= nonce() ?>">
 document.getElementById('pinCheck')?.addEventListener('click', async () => {
     const result = document.getElementById('pinResult');
     result.textContent = 'Checking...';

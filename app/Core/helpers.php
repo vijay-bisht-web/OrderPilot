@@ -6,14 +6,57 @@ function requireLogin(): void
         header('Location: /login');
         exit;
     }
+
+    // A password or two-step change made elsewhere (or by whoever stole a session) ends every older session
+    $statement = getConnection()->prepare('SELECT password_changed_at FROM admins WHERE id = ?');
+    $statement->execute([(int) $_SESSION['admin_id']]);
+    $stamp = $statement->fetchColumn();
+
+    if ($stamp === false || (string) $stamp !== (string) ($_SESSION['pw_stamp'] ?? '')) {
+        $_SESSION = [];
+        session_destroy();
+        header('Location: /login');
+        exit;
+    }
 }
 
 function checkCsrf(): void
 {
-    if (!hash_equals($_SESSION['csrf'] ?? '', $_POST['csrf'] ?? '')) {
-        http_response_code(403);
-        exit('Form expired. Go back and refresh the page.');
+    $expected = (string) ($_SESSION['csrf'] ?? '');
+
+    if ($expected === '' || !hash_equals($expected, (string) ($_POST['csrf'] ?? ''))) {
+        errorPage(403, 'Form expired', 'Go back, refresh the page and try again.');
     }
+}
+
+/** The visitor's address. Behind a trusted proxy (TRUST_PROXY=true) the proxy's header is used, otherwise it is never trusted. */
+function clientIp(): string
+{
+    if (env('TRUST_PROXY') === 'true' && !empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+        $parts = array_map('trim', explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']));
+        $hops  = max(1, (int) env('PROXY_HOPS', '1'));        // how many proxies of yours sit in front of the app
+        $entry = $parts[max(0, count($parts) - $hops)];       // counted from the right: entries further left can be faked by the visitor
+
+        if (filter_var($entry, FILTER_VALIDATE_IP)) {
+            return $entry;
+        }
+    }
+
+    return (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+}
+
+/** Shows a friendly error page and stops. Never shows technical details. */
+function errorPage(int $status, string $title, string $message): never
+{
+    http_response_code($status);
+    $file = __DIR__ . '/../Views/error.php';
+
+    if (PHP_SAPI === 'cli' || !is_file($file)) {
+        exit($title . ': ' . $message);
+    }
+
+    require $file;
+    exit;
 }
 
 function e(?string $text): string
@@ -75,8 +118,27 @@ function csvRead(array $file, array $requiredColumns, int $maxRows = 1000): arra
         return [[], 'Choose a CSV file to upload.'];
     }
 
-    if (strtolower(pathinfo($file['name'], PATHINFO_EXTENSION)) !== 'csv' || $file['size'] > 2 * 1024 * 1024) {
+    if (strtolower(pathinfo((string) $file['name'], PATHINFO_EXTENSION)) !== 'csv' || $file['size'] > 2 * 1024 * 1024) {
         return [[], 'Upload a .csv file smaller than 2 MB.'];
+    }
+
+    // The file must really be a plain upload and really be text: a renamed program or image is refused
+    if (PHP_SAPI !== 'cli' && !is_uploaded_file($file['tmp_name'])) {
+        return [[], 'Upload failed. Please try again.'];
+    }
+
+    $sample = (string) file_get_contents($file['tmp_name'], false, null, 0, 8192);
+
+    if (str_contains($sample, "\0")) {
+        return [[], 'That does not look like a CSV text file.'];
+    }
+
+    if (function_exists('finfo_open')) {
+        $type = finfo_file(finfo_open(FILEINFO_MIME_TYPE), $file['tmp_name']);
+
+        if (!in_array($type, ['text/plain', 'text/csv', 'application/csv', 'application/vnd.ms-excel', 'inode/x-empty'], true)) {
+            return [[], 'That does not look like a CSV text file.'];
+        }
     }
 
     $handle = fopen($file['tmp_name'], 'r');
@@ -108,7 +170,7 @@ function csvRead(array $file, array $requiredColumns, int $maxRows = 1000): arra
         }
 
         $cells        = array_pad($cells, count($header), '');
-        $rows[$line]  = array_map('trim', array_combine($header, array_slice($cells, 0, count($header))));
+        $rows[$line]  = array_map(fn ($cell) => mb_substr(trim((string) $cell), 0, 1000), array_combine($header, array_slice($cells, 0, count($header))));
     }
 
     fclose($handle);
@@ -127,7 +189,7 @@ function logActivity(string $action, ?string $entity = null, ?int $entityId = nu
         )->execute([
             $_SESSION['admin_id'] ?? null, $action, $entity, $entityId,
             $details !== null ? mb_substr($details, 0, 500) : null,
-            $_SERVER['REMOTE_ADDR'] ?? null,
+            clientIp() ?: null,
         ]);
     } catch (Throwable $exception) {
         // ignore
@@ -238,4 +300,16 @@ function asset(string $path): string
     $file = __DIR__ . '/../../public/assets/' . $path;
 
     return '/assets/' . $path . (is_file($file) ? '?v=' . filemtime($file) : '');
+}
+
+/** The per-request value that lets our own inline <script> blocks run under the Content Security Policy. */
+function nonce(): string
+{
+    return defined('CSP_NONCE') ? CSP_NONCE : '';
+}
+
+/** True when a Cloudflare Turnstile "I am not a robot" check is configured in .env. */
+function turnstileEnabled(): bool
+{
+    return env('TURNSTILE_SITE_KEY') !== null && env('TURNSTILE_SECRET_KEY') !== null;
 }

@@ -30,7 +30,7 @@
 
 <table class="table table-bordered bg-white align-middle small">
     <tr>
-        <th><input type="checkbox" onclick="document.querySelectorAll('.pick').forEach(c => c.checked = this.checked)"></th>
+        <th><input type="checkbox" data-toggle-all=".pick"></th>
         <th>AWB</th><th>Order</th><th>Customer</th><th>Payment</th><th>Status</th><th>Last update</th><th></th>
     </tr>
     <?php foreach ($shipments as $s): ?>
@@ -55,7 +55,7 @@
                     <button class="btn btn-sm btn-outline-secondary">Track</button>
                 </form>
                 <?php if ($active): ?>
-                    <form method="post" action="/shipments/cancel" class="d-inline" onsubmit="return confirm('Cancel this shipment at Delhivery?')">
+                    <form method="post" action="/shipments/cancel" class="d-inline" data-confirm="Cancel this shipment at Delhivery?">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="id" value="<?= $s['id'] ?>">
                         <input type="hidden" name="back" value="<?= e($back) ?>">
@@ -70,7 +70,7 @@
 
 <?php require __DIR__ . '/partials/pager.php'; ?>
 
-<button class="btn btn-outline-primary btn-sm mb-4" onclick="printLabels()">Print selected labels</button>
+<button class="btn btn-outline-primary btn-sm mb-4" data-print-labels>Print selected labels</button>
 
 <div class="card" style="max-width: 560px;">
     <div class="card-body">
@@ -86,10 +86,13 @@
     </div>
 </div>
 
-<script>
+<script nonce="<?= nonce() ?>">
 function printLabels() {
     const ids = [...document.querySelectorAll('.pick:checked')].map(c => c.value);
     if (!ids.length) { alert('Tick at least one shipment.'); return; }
     window.open('/shipments/label?ids=' + ids.join(','), '_blank');
 }
+document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-print-labels]')) { printLabels(); }
+});
 </script>

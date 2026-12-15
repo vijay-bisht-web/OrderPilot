@@ -4,10 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Login | OrderPilot</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <meta name="robots" content="noindex, nofollow">
+    <link href="<?= asset('vendor/bootstrap/bootstrap.min.css') ?>" rel="stylesheet">
     <link href="<?= asset('css/app.css') ?>" rel="stylesheet">
 </head>
 <body>
@@ -31,10 +29,15 @@
                 <label for="password" class="form-label">Password</label>
                 <input type="password" id="password" name="password" class="form-control mb-4" autocomplete="current-password" required>
 
+                <?php if (turnstileEnabled()): ?>
+                    <div class="cf-turnstile mb-3" data-sitekey="<?= htmlspecialchars((string) env('TURNSTILE_SITE_KEY')) ?>"></div>
+                <?php endif; ?>
+
                 <button type="submit" class="btn btn-primary w-100">Log in</button>
             </form>
         </div>
     </div>
+    <?php if (turnstileEnabled()): ?><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script><?php endif; ?>
     <script src="<?= asset('js/ui.js') ?>"></script>
 </body>
 </html>

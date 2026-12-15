@@ -36,7 +36,7 @@
                     </form>
                 <?php endif; ?>
                 <a class="btn btn-sm btn-outline-secondary" href="/settings/edit?id=<?= $row['id'] ?>">Edit</a>
-                <form method="post" action="/settings/delete" class="d-inline" onsubmit="return confirm('Remove this connection?')">
+                <form method="post" action="/settings/delete" class="d-inline" data-confirm="Remove this connection?">
                     <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                     <input type="hidden" name="id" value="<?= $row['id'] ?>">
                     <button class="btn btn-sm btn-outline-danger">Remove</button>

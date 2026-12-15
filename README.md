@@ -10,9 +10,11 @@ PHP 8.4 · MariaDB 10.11 · Apache · Bootstrap 5 · Chart.js
 
 1. Start **Apache** and **MySQL** in the XAMPP Control Panel.
 2. In the VS Code terminal: `cd C:\xampp\htdocs\OrderPilot` then `git pull origin main`.
-3. **Run the database update once.** Open `http://localhost/phpmyadmin`, click `orderpilot`, open the **SQL** tab,
-   paste the *contents* of `database/migrations/002_integrations_shipping_sync.sql`, click **Go**.
-   Running it twice shows "Duplicate column", which is harmless.
+3. **Run the database updates once each, in order.** Open `http://localhost/phpmyadmin`, click `orderpilot`,
+   open the **Import** tab, choose `database\migrations\002_integrations_shipping_sync.sql`, click **Import**.
+   Then do the same with `database\migrations\003_security_hardening.sql`.
+   (If you used the SQL tab before, paste the *contents* of the file, never its name.)
+   Running one twice shows "Duplicate column" or "already exists", which is harmless.
 4. **Create the encryption key once:** `C:\xampp\php\php.exe database\generate_key.php`.
    It adds `APP_KEY` to your `.env`. **Back up `.env`:** without this key the saved API keys cannot be read
    and you would have to enter them again.
@@ -65,11 +67,52 @@ The Shipments page also has a **Refresh tracking** button.
 2. PowerShell: `$env:DB_NAME="orderpilot_test"; C:\xampp\php\php.exe tests\run.php`
 
 It empties the database it runs on, so it refuses any name that does not end in `_test`.
-Expect `73 passed, 0 failed`.
+Expect `0 failed` at the end.
+
+## Security
+
+What is built in, in plain words:
+
+| Area | What the app does |
+|---|---|
+| Login | Passwords stored as one-way hashes. Wrong-password limit per address and email (a stranger cannot lock you out from their own address). Same response time for unknown emails. Every login, failed login and logout is logged. |
+| Two-step login | Optional code from an authenticator app (Account page), with 8 one-time backup codes. A code cannot be used twice. |
+| Sessions | HttpOnly and SameSite cookies, `Secure` on https, new session id at login, logout after 2 hours idle or 12 hours total, other sessions end when the password or two-step setting changes, private pages are never cached. |
+| Forms | Every form carries a secret token, checked in one place for all pages. Order forms also carry a one-time token so a double click or refresh cannot create the order twice. |
+| Browser rules | Strict Content-Security-Policy (only our own scripts run; libraries and fonts are served from `public/assets/vendor`, nothing is loaded from outside), no framing, no sniffing, HSTS on https. |
+| Database | Prepared statements everywhere. API keys are encrypted with `APP_KEY`. |
+| Uploads | CSV only: extension, size, real text content, row and cell limits, spreadsheet-formula neutralised on export. |
+| Outside calls | On a live server the app refuses to call private or internal addresses (protects against a poisoned store address in Settings). |
+| Webhooks | Signature checked, repeated events ignored, size and rate limited. |
+| Rate limits | Login, two-step codes, password change, pincode lookup and webhooks. |
+| Logs | Activity log for logins, creations, imports, exports, settings changes, shipments, refunds. Secrets are removed from API logs. |
+| Errors | Friendly 403/404/429/500 pages. Details are hidden unless `APP_ENV=local`. |
+| Monitoring and backups | `/health` for uptime monitors. `bin/backup.php` makes compressed database backups. |
+
+Settings you can add to `.env` (all optional):
+
+| Setting | Meaning |
+|---|---|
+| `APP_ENV=production` | Set this on the live server. Hides errors and forces https. |
+| `FORCE_HTTPS=false` | Only if https is handled elsewhere. |
+| `TRUST_PROXY=true` | Only when the site is behind your own proxy or Cloudflare, which sets the real address and protocol headers. Never set it when the server can also be reached directly. |
+| `PROXY_HOPS=2` | How many proxies of yours sit in front (default 1). |
+| `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` | Free Cloudflare "I am not a robot" check on the login form. Needs both. |
+
+Turn on two-step login: log in, click your name at the bottom of the sidebar, then **Set up**.
+
+Backups: `C:\xampp\php\php.exe bin\backup.php` saves into `storage\backups` (newest 14 kept). Schedule it nightly in
+Windows Task Scheduler like the worker. Backups do **not** contain `.env`; keep a separate copy of `.env`.
+
+Does not apply to this app (single admin, one database, no public API): row-level security, per-user record access (IDOR),
+a public database key, cross-origin (CORS) access, private storage buckets.
+
+Update the bundled libraries from time to time: see `public/assets/vendor/VERSIONS.md`.
 
 ## Going live (later)
 
 - Use a real server with **HTTPS**, and set `APP_ENV=production` in `.env` (hides error details, uses secure cookies).
+  Behind a TLS-terminating proxy also set `TRUST_PROXY=true`, or the site will redirect to https forever.
 - Create a dedicated database user with a strong password instead of `root` with no password.
 - Point the web root at `public/` only. Keep `.env` and `storage/` outside what the web can reach.
 - Back up the database **and** `.env` (it holds `APP_KEY`).
@@ -86,5 +129,6 @@ Expect `73 passed, 0 failed`.
 | `app/Views` | HTML pages |
 | `database` | `schema.sql`, `migrations/`, key generator |
 | `bin/worker.php` | Background tracking and sync job |
+| `bin/backup.php` | Database backup |
 | `tests/run.php` | Automated checks |
 | `storage/logs` | Error log (ignored by Git) |
