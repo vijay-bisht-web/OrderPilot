@@ -74,6 +74,11 @@ Expect `0 failed` at the end.
 - **Dark / light theme:** the moon or sun button in the top bar. Your choice is remembered in this browser. Invoices and PDFs always stay black on white.
 - **Sidebar:** click a section name (Sales, Shipping...) to open or close it; the section of the page you are on opens by itself.
   The panel button in the top bar shrinks the sidebar to icons only (hover an icon to see its name). Both choices are remembered.
+- **Motion layer** (`public/assets/css/motion.css`, `public/assets/js/motion.js`): headings fade in word by word with one italic serif accent word,
+  buttons have a light sweep on hover and a ripple where you press, cards glow and tilt slightly under the mouse, cards further down the page
+  fade in as you scroll, a soft aurora drifts in the background, and pages cross-fade while the sidebar and top bar stay still.
+  It is decoration only: it switches itself off when your device asks for reduced motion, and the mouse-only effects are skipped on touch screens.
+  To remove it completely, delete the two `motion` lines in `app/Views/layouts/main.php` (and the login pages).
 
 ## Security
 

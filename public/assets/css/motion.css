@@ -1,0 +1,195 @@
+/* ==========================================================================
+   OrderPilot motion layer: "premium" polish on top of app.css.
+   Inspired by the motionsites.ai look: pill badges, serif accent words, blur-in text,
+   liquid-glass buttons with a light sweep, cursor spotlight, drifting aurora, film grain.
+
+   Rules that keep it fast and calm (people use this all day):
+   - Only transform, opacity and filter are animated, so the browser can do it on the graphics card.
+   - Every effect is decoration: if this file or motion.js fails, the app works exactly as before.
+   - Everything switches off for people who ask their device to reduce motion (bottom of this file).
+   - Touch screens skip the pointer effects (tilt, spotlight, cursor glow).
+   ========================================================================== */
+
+@font-face { font-family: "Instrument Serif"; font-style: normal; font-weight: 400; font-display: swap;
+    src: url("/assets/vendor/instrument-serif/instrument-serif-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Serif"; font-style: italic; font-weight: 400; font-display: swap;
+    src: url("/assets/vendor/instrument-serif/instrument-serif-latin-400-italic.woff2") format("woff2"); }
+
+:root {
+    --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+    --glow: 18, 151, 184;          /* r, g, b of the spotlight colour */
+    --pulse: 14, 125, 86;          /* r, g, b of the "live" dot */
+    --aur-1: rgba(56, 189, 248, .55);
+    --aur-2: rgba(139, 92, 246, .38);
+    --aur-3: rgba(45, 212, 191, .40);
+    --spring: cubic-bezier(.3, 1.5, .5, 1);   /* tiny overshoot, only on button release */
+}
+html[data-theme="dark"] {
+    --glow: 60, 182, 214;
+    --pulse: 67, 209, 160;
+    --aur-1: rgba(34, 130, 190, .50);
+    --aur-2: rgba(110, 80, 220, .38);
+    --aur-3: rgba(20, 150, 140, .34);
+}
+
+/* ---------- Serif accent word + blur-in headings ---------- */
+.serif {
+    font-family: var(--serif); font-style: italic; font-weight: 400;
+    letter-spacing: -.012em; font-size: 1.14em; line-height: 1;
+}
+.content h1.h4 { font-size: 1.75rem; line-height: 1.15; }
+.content .page-head h1.h4 { font-size: clamp(1.9rem, 3.2vw, 2.6rem); line-height: 1.05; letter-spacing: -.03em; }
+.content h1 .serif { color: var(--accent); }
+
+.w { display: inline-block; }
+html.motion .w { animation: wordIn 760ms var(--ease-out) backwards; animation-delay: calc(90ms + var(--w, 0) * 85ms); }
+@keyframes wordIn {
+    from { opacity: 0; transform: translateY(.5em); filter: blur(12px); }
+    to   { opacity: 1; transform: none; filter: blur(0); }
+}
+html.motion .content h1.split { animation: none; }
+html.motion .content > .page-head:has(.split) { animation: none; }
+
+/* ---------- Pill badge with a pulsing dot ---------- */
+.pill {
+    display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px;
+    padding: 5px 13px 5px 10px; border-radius: 999px;
+    font-size: .76rem; font-weight: 600; letter-spacing: .01em; color: var(--ink-2);
+    background: var(--glass); border: 1px solid var(--glass-edge);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), var(--shadow-sm);
+}
+.pill .pulse {
+    position: relative; width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--pulse));
+    animation: pulse 2.2s var(--ease-out) infinite;
+}
+@keyframes pulse {
+    0%   { box-shadow: 0 0 0 0 rgba(var(--pulse), .55); }
+    70%  { box-shadow: 0 0 0 9px rgba(var(--pulse), 0); }
+    100% { box-shadow: 0 0 0 0 rgba(var(--pulse), 0); }
+}
+html.motion .pill { animation: wordIn 700ms var(--ease-out) backwards; }
+
+/* ---------- Liquid-glass buttons ---------- */
+.btn-primary, .btn-outline-primary, .btn-outline-secondary, .btn-outline-success,
+.btn-outline-danger, .btn-outline-dark, .btn-success, .btn-danger { position: relative; overflow: hidden; isolation: isolate; }
+
+.btn {
+    transition: color .15s ease-in-out, background-color .15s ease-in-out, border-color .15s ease-in-out,
+                box-shadow .2s ease-in-out, transform 420ms var(--spring);
+}
+.btn:active:not(:disabled):not(.disabled) { transition-duration: .15s, .15s, .15s, .2s, 80ms; }   /* press answers at once, release springs back */
+
+.btn-outline-primary, .btn-outline-secondary, .btn-outline-success, .btn-outline-danger, .btn-outline-dark {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 1px 2px rgba(15, 34, 54, .05);
+}
+html[data-theme="dark"] .btn-outline-primary, html[data-theme="dark"] .btn-outline-secondary,
+html[data-theme="dark"] .btn-outline-success, html[data-theme="dark"] .btn-outline-danger,
+html[data-theme="dark"] .btn-outline-dark { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 1px 2px rgba(0, 0, 0, .25); }
+
+/* light sweep across the button on hover (sits behind the text) */
+.btn-primary::before, .btn-success::before, .btn-danger::before {
+    content: ""; position: absolute; top: 0; bottom: 0; left: -10%; width: 38%; z-index: -1; pointer-events: none;
+    background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, .34) 50%, transparent 100%);
+    transform: translateX(-160%) skewX(-18deg); opacity: 0;
+}
+.btn-primary:hover::before, .btn-success:hover::before, .btn-danger:hover::before { animation: sheen 820ms var(--ease-out); }
+@keyframes sheen {
+    0%   { opacity: 0; transform: translateX(-160%) skewX(-18deg); }
+    25%  { opacity: 1; }
+    100% { opacity: 0; transform: translateX(430%) skewX(-18deg); }
+}
+html[data-theme="dark"] .btn-success::before, html[data-theme="dark"] .btn-danger::before {
+    background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, .45) 50%, transparent 100%);
+}
+
+/* ripple that starts where you pressed (origin awareness) */
+.ripple {
+    position: absolute; z-index: -1; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+    background: rgba(255, 255, 255, .45); pointer-events: none; transform: scale(0); animation: ripple 620ms var(--ease-out) forwards;
+}
+@keyframes ripple { to { transform: scale(var(--rs, 18)); opacity: 0; } }
+
+/* ---------- Cursor spotlight + 3D tilt on cards ---------- */
+.spot { position: relative; }
+.spot::before, .spot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity 300ms var(--ease-out); }
+.spot::after  { background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), rgba(var(--glow), .15), transparent 70%); }
+.spot::before {   /* glowing edge that follows the pointer */
+    padding: 1px; z-index: 1;
+    background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgba(var(--glow), .85), transparent 70%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
+}
+.spot:hover::before, .spot:hover::after { opacity: 1; }
+a.stat.spot:hover {
+    transform: perspective(900px) translateY(-4px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+    transition-duration: 160ms; will-change: transform;
+}
+
+/* ---------- Background: drifting aurora, cursor glow, film grain ---------- */
+.bg-mesh { overflow: hidden; }
+.bg-mesh::before, .bg-mesh::after { content: ""; position: absolute; border-radius: 50%; will-change: transform; }   /* soft by gradient, no blur filter: much cheaper to draw */
+.bg-mesh::before {
+    width: 42vmax; height: 42vmax; left: -12vmax; top: -16vmax;
+    background: radial-gradient(circle at 40% 40%, var(--aur-1), transparent 66%);
+    animation: drift-a 28s ease-in-out infinite alternate;
+}
+.bg-mesh::after {
+    width: 40vmax; height: 40vmax; right: -10vmax; bottom: -14vmax;
+    background: radial-gradient(circle at 55% 45%, var(--aur-2), transparent 66%);
+    animation: drift-b 34s ease-in-out infinite alternate;
+}
+@keyframes drift-a { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(14vmax, 10vmax, 0) scale(1.18); } }
+@keyframes drift-b { from { transform: translate3d(0, 0, 0) scale(1.1); } to { transform: translate3d(-16vmax, -9vmax, 0) scale(.92); } }
+
+.cursor-glow {
+    position: fixed; left: 0; top: 0; z-index: -1; width: 560px; height: 560px; margin: -280px 0 0 -280px;
+    border-radius: 50%; pointer-events: none; opacity: 0; will-change: transform;
+    background: radial-gradient(circle, rgba(var(--glow), .15), transparent 66%);
+    transition: opacity 600ms var(--ease-out);
+}
+.cursor-glow.on { opacity: 1; }
+
+body::after {   /* film grain: a tiny SVG noise, drawn once, plain transparency (no blend mode, which is slow) */
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .055;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+html[data-theme="dark"] body::after {
+    opacity: .06;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* ---------- Scroll reveal for cards below the fold (blur-in, slow out) ---------- */
+html.motion .reveal { opacity: 0; transform: translateY(30px) scale(.985); filter: blur(10px); }
+html.motion .reveal.in {
+    opacity: 1; transform: none; filter: none;
+    transition: opacity 720ms var(--ease-out), transform 720ms var(--ease-out), filter 720ms var(--ease-out);
+    transition-delay: calc(var(--rd, 0) * 70ms);
+}
+
+/* ---------- Sidebar and top bar stay put while pages cross-fade ---------- */
+@view-transition { navigation: auto; }
+@media (min-width: 992px) {
+    .sidebar { view-transition-name: op-sidebar; }
+    .topbar  { view-transition-name: op-topbar; }
+}
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 240ms; animation-timing-function: var(--ease-out); }
+
+/* ---------- Login card ---------- */
+.auth-title .serif { color: var(--accent); }
+html.motion .auth-card { animation: wordIn 800ms var(--ease-out) backwards; }
+
+@media print {
+    .reveal { opacity: 1 !important; transform: none !important; filter: none !important; }
+    .cursor-glow, body::after, .bg-mesh::before, .bg-mesh::after { display: none !important; }
+}
+
+/* ---------- Reduced motion: no movement at all ---------- */
+@media (prefers-reduced-motion: reduce) {
+    @view-transition { navigation: none; }
+    .bg-mesh::before, .bg-mesh::after, .pill .pulse, .w, .pill, .auth-card { animation: none !important; }
+    .btn-primary:hover::before, .btn-success:hover::before, .btn-danger:hover::before { animation: none !important; }
+    .reveal { opacity: 1 !important; transform: none !important; filter: none !important; }
+    a.stat.spot:hover { transform: translateY(-2px); }
+    .ripple, .cursor-glow { display: none !important; }
+}

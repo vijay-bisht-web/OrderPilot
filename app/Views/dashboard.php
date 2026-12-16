@@ -20,7 +20,8 @@ $cards = [
 ?>
 <div class="page-head">
     <div>
-        <h1 class="h4"><?= e($greeting) ?>, <?= e($first) ?></h1>
+        <span class="pill"><i class="pulse"></i> Live overview</span>
+        <h1 class="h4"><?= e($greeting) ?>, <span class="serif"><?= e($first) ?></span></h1>
         <div class="sub">Here is what is happening with your orders.</div>
     </div>
 </div>

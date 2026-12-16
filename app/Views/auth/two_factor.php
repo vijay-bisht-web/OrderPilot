@@ -7,6 +7,7 @@
     <meta name="robots" content="noindex, nofollow">
     <link href="<?= asset('vendor/bootstrap/bootstrap.min.css') ?>" rel="stylesheet">
     <link href="<?= asset('css/app.css') ?>" rel="stylesheet">
+    <link href="<?= asset('css/motion.css') ?>" rel="stylesheet">
     <?php require __DIR__ . '/../partials/theme_boot.php'; ?>
 </head>
 <body>
@@ -33,5 +34,6 @@
         </div>
     </div>
     <script src="<?= asset('js/ui.js') ?>"></script>
+    <script src="<?= asset('js/motion.js') ?>"></script>
 </body>
 </html>

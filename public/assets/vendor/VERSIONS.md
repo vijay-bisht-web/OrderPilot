@@ -16,3 +16,4 @@ To update: install the newer version with npm in a scratch folder, run `npm audi
 here, and update this table.
 
 | qrcode-generator | 1.4.4 | MIT (Kazuhiko Arase) | Draws the QR code on the Account page (two-step login setup) |
+| Instrument Serif font (latin, regular + italic) | @fontsource/instrument-serif 5.3.1 | SIL OFL 1.1 | Italic accent words in headings |

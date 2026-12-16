@@ -7,6 +7,7 @@
     <meta name="robots" content="noindex, nofollow">
     <link href="<?= asset('vendor/bootstrap/bootstrap.min.css') ?>" rel="stylesheet">
     <link href="<?= asset('css/app.css') ?>" rel="stylesheet">
+    <link href="<?= asset('css/motion.css') ?>" rel="stylesheet">
     <?php require __DIR__ . '/../partials/theme_boot.php'; ?>
 </head>
 <body>
@@ -14,7 +15,7 @@
     <div class="auth">
         <div class="auth-card rise">
             <div class="brand-mark"><?= icon('package', 26) ?></div>
-            <h1 class="auth-title">OrderPilot</h1>
+            <h1 class="auth-title">Order<span class="serif">Pilot</span></h1>
             <p class="auth-sub">Sign in to manage your orders</p>
 
             <form method="post" action="/login">
@@ -40,5 +41,6 @@
     </div>
     <?php if (turnstileEnabled()): ?><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script><?php endif; ?>
     <script src="<?= asset('js/ui.js') ?>"></script>
+    <script src="<?= asset('js/motion.js') ?>"></script>
 </body>
 </html>
