@@ -201,7 +201,7 @@
     // The theme change sweeps across the page from the left edge like a growing bubble, with small bubbles popping along the way.
     // It uses the browser's View Transitions: the new theme is revealed through a circle that expands. Where that is not
     // available (or "reduce motion" is on) the theme simply fades over in a third of a second.
-    var DURATION = 1400;
+    var DURATION = 700;
     var themeRun = null;
 
     function ease(t) {   // cubic-bezier(.65, 0, .35, 1) solved for time: gives how far the sweep has got at time t
@@ -301,7 +301,7 @@
             bubbles.forEach(function (b) {
                 animations.push(b.el.animate(
                     [{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(1)', opacity: 1, offset: 0.55 }, { transform: 'scale(1.45)', opacity: 0 }],
-                    { duration: 520, delay: Math.max(0, b.at - 160), easing: 'ease-out', fill: 'both' }
+                    { duration: 300, delay: Math.max(0, b.at - 90), easing: 'ease-out', fill: 'both' }
                 ));
             });
         }, cleanup);
