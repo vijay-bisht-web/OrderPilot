@@ -93,6 +93,9 @@ if (PHP_SAPI !== 'cli') {
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
+    // The Shield's first checkpoint: blocked addresses never get as far as a session
+    Shield::early();
+
     // Uptime pings and store webhooks never need a session; not creating one stops them filling the disk with empty files
     $noSession = in_array(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH), ['/health', '/webhooks/shopify', '/webhooks/woocommerce'], true);
 
@@ -113,6 +116,9 @@ if (PHP_SAPI !== 'cli') {
     if (isset($_SESSION['admin_id'])) {
         $_SESSION['last_seen'] = $now;
     }
+
+    // The Shield's second checkpoint: trap addresses, hacking tools and attack text. A logged-in admin always passes.
+    Shield::late();
 
     // One random value per request lets our own inline scripts run while injected ones are blocked
     define('CSP_NONCE', rtrim(base64_encode(random_bytes(16)), '='));

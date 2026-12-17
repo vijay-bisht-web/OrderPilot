@@ -12,8 +12,69 @@ class SettingsController
         $this->render('settings', compact('integrations', 'providers', 'keyReady', 'base'));
     }
 
+    /** How long a password confirmation keeps the keys unlocked */
+    private const UNLOCK_SECONDS = 600;
+
+    private function unlocked(): bool
+    {
+        return (int) ($_SESSION['keys_unlocked_until'] ?? 0) > time();
+    }
+
+    /** Keys are the keys to the shop: even a logged-in session must prove the password again before changing or removing them. */
+    private function requireUnlock(string $next): void
+    {
+        if (!$this->unlocked()) {
+            redirect('/settings/unlock?next=' . urlencode($next));
+        }
+    }
+
+    public function unlockForm(): void
+    {
+        $next = $this->safeNext((string) ($_GET['next'] ?? '/settings'));
+        $this->render('settings_unlock', compact('next'));
+    }
+
+    public function unlock(): void
+    {
+        $next  = $this->safeNext((string) ($_POST['next'] ?? '/settings'));
+        $adminId = (int) ($_SESSION['admin_id'] ?? 0);
+
+        $statement = getConnection()->prepare('SELECT password_hash FROM admins WHERE id = ?');
+        $statement->execute([$adminId]);
+        $hash = (string) $statement->fetchColumn();
+
+        if ($hash !== '' && password_verify((string) ($_POST['password'] ?? ''), $hash)) {
+            session_regenerate_id(true);
+            $_SESSION['keys_unlocked_until'] = time() + self::UNLOCK_SECONDS;
+            RateLimit::clear('unlock:' . $adminId);
+            logActivity('keys_unlocked', 'admin', $adminId);
+            redirect($next);
+        }
+
+        logActivity('keys_unlock_failed', 'admin', $adminId);
+
+        // Someone using a logged-in session who does not know the password: five tries, then the session is ended
+        if (!RateLimit::hit('unlock:' . $adminId, 4, 600)) {
+            logActivity('keys_unlock_locked_out', 'admin', $adminId);
+            $_SESSION = [];
+            session_destroy();
+            header('Location: /login');
+            exit;
+        }
+
+        flash('danger', 'That password is not right.');
+        redirect('/settings/unlock?next=' . urlencode($next));
+    }
+
+    /** Only local addresses inside the settings area are accepted as the page to return to. */
+    private function safeNext(string $next): string
+    {
+        return preg_match('#^/settings[A-Za-z0-9/_?=&.%\-]*$#', $next) === 1 ? $next : '/settings';
+    }
+
     public function form(): void
     {
+        $this->requireUnlock($_SERVER['REQUEST_URI'] ?? '/settings');
         $id       = (int) ($_GET['id'] ?? 0);
         $provider = $_GET['provider'] ?? '';
         $row      = null;
@@ -41,6 +102,7 @@ class SettingsController
     public function save(): void
     {
         checkCsrf();
+        $this->requireUnlock('/settings');
 
         $id       = (int) ($_POST['id'] ?? 0) ?: null;
         $provider = $_POST['provider'] ?? '';
@@ -115,6 +177,7 @@ class SettingsController
     public function delete(): void
     {
         checkCsrf();
+        $this->requireUnlock('/settings');
         $id = (int) ($_POST['id'] ?? 0);
 
         if (Integrations::row($id)) {

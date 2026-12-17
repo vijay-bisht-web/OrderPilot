@@ -497,5 +497,51 @@ $db->rollBack();
 $sum = InventoryService::summary($db);
 check('summary counts add up', (int) $sum['variants'] === (int) $sum['in_n'] + (int) $sum['low_n'] + (int) $sum['out_n']);
 
+// ---- The Shield (attack barrier) ----
+$ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126 Safari/537.36';
+foreach (['/wp-login.php', '/.env', '/phpmyadmin/', '/.git/config', '/backup.sql', '/xmlrpc.php', '/vendor/phpunit/phpunit/src/x.php', '/storage/logs/app.log', '/shell.php', '/WP-ADMIN/', '/actuator/env', '/config.php', '/dump.zip'] as $trap) {
+    check("shield: trap address $trap", (Shield::classify($trap, $ua)[0] ?? '') === 'probe');
+}
+foreach (['/login/../../etc/passwd', '/%2e%2e/%2e%2e/windows/win.ini', '/login?x=%00', '/%252e%252e/%252e%252e/etc/passwd', '/a/..;/b'] as $trav) {
+    check("shield: folder escape $trav", (Shield::classify($trav, $ua)[0] ?? '') === 'traversal');
+}
+foreach (['sqlmap/1.7', 'Nikto/2.5.0', 'Mozilla/5.0 (compatible; Nmap Scripting Engine)', 'masscan/1.3', 'WPScan v3', 'gobuster/3.6'] as $tool) {
+    check("shield: hacking tool $tool", (Shield::classify('/login', $tool)[0] ?? '') === 'scanner');
+}
+foreach (['/login?id=1%20UNION%20SELECT%201', "/login?a=%27%20OR%201=1--", '/login?q=%3Cscript%3E', '/login?x=sleep(9)', '/login?f=php://input', '/login?c=${jndi:ldap://x}'] as $inj) {
+    $v = Shield::classify($inj, $ua);
+    check("shield: attack text $inj", ($v[0] ?? '') === 'injection' && $v[2] === 3);
+}
+foreach (['/', '/login', '/orders?status=delivered&q=baby+romper&from=2026-01-01', '/products?filter=needs&per=60#p5', '/inventory?status=low&sort=stock_desc', '/webhooks/shopify?i=3', '/health',
+          '/assets/vendor/bootstrap/bootstrap.bundle.min.js', '/assets/css/app.css?v=17', '/customers/pincode?pin=141001', '/settings/edit?provider=shopify', '/reports?from=2026-01-01'] as $good) {
+    check("shield: normal address allowed $good", Shield::classify($good, $ua) === null);
+}
+foreach (['Shopify/Webhook', 'Delhivery', 'WooCommerce/9.0 (WordPress/6.6)', 'Googlebot/2.1', 'curl/8.5.0', ''] as $friendly) {
+    check("shield: friendly caller allowed '$friendly'", Shield::classify('/health', $friendly) === null);
+}
+check('shield: this PC is exempt', Shield::exempt('127.0.0.1') && Shield::exempt('::1'));
+check('shield: strangers are not exempt', !Shield::exempt('203.0.113.5') && !Shield::exempt('') && !Shield::exempt('not-an-ip'));
+Shield::unblock('198.51.100.1');
+check('shield: unknown address is not blocked', !Shield::isJailed('198.51.100.1'));
+Shield::jail('198.51.100.1', 'probe', 'unit test', 60);
+check('shield: jail blocks an address', Shield::isJailed('198.51.100.1'));
+Shield::unblock('198.51.100.1');
+check('shield: unblock frees it', !Shield::isJailed('198.51.100.1'));
+Shield::unblock('198.51.100.2');
+$jailedAfter = [];
+for ($i = 1; $i <= 6; $i++) { $jailedAfter[$i] = Shield::strike('198.51.100.2', 'webhook', 'unit test', 1); }
+check('shield: five strikes block, four do not', !$jailedAfter[1] && !$jailedAfter[4] && $jailedAfter[5]);
+Shield::unblock('198.51.100.2');
+getConnection()->exec("DELETE FROM shield_events WHERE ip LIKE '198.51.100.%'");
+
+// Decoy: always an error, always varied, never repeats the request back
+$seen = [];
+for ($i = 0; $i < 40; $i++) {
+    ob_start();
+    $code = (function () { try { return (new ReflectionMethod('Decoy', 'php'))->invoke(null); } catch (Throwable $e) { return null; } })();
+    $seen[md5((string) ob_get_clean())] = 1;
+}
+check('decoy: output varies between calls', count($seen) > 5);
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

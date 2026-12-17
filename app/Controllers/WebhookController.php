@@ -36,6 +36,7 @@ class WebhookController
         $row           = Integrations::row($integrationId);
 
         if (!$row || $row['provider'] !== $provider || !$row['is_active']) {
+            Shield::badAttempt('webhook', 'Webhook for a connection that does not exist or is off (' . $provider . ')');
             http_response_code(401);   // same answer as a bad signature, so strangers cannot learn which ids exist
             exit;
         }
@@ -57,6 +58,7 @@ class WebhookController
         $expected = base64_encode(hash_hmac('sha256', $body, $secret, true));
 
         if (!hash_equals($expected, (string) ($_SERVER[$signatureHeader] ?? ''))) {
+            Shield::badAttempt('webhook', 'Forged ' . $provider . ' webhook: wrong signature');
             http_response_code(401);
             exit;
         }

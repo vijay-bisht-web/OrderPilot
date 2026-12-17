@@ -23,6 +23,7 @@ class Router
             return;
         }
 
+        Shield::notFound();
         errorPage(404, 'Page not found', 'That page does not exist or has moved.');
     }
 }

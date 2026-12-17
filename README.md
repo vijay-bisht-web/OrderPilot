@@ -13,7 +13,8 @@ PHP 8.4 · MariaDB 10.11 · Apache · Bootstrap 5 · Chart.js
 3. **Run the database updates once each, in order.** Open `http://localhost/phpmyadmin`, click `orderpilot`,
    open the **Import** tab, choose `database\migrations\002_integrations_shipping_sync.sql`, click **Import**.
    Then do the same with `database\migrations\003_security_hardening.sql`, and then
-   `database\migrations\004_inventory_and_seo.sql` (inventory history and the product SEO fields).
+   `database\migrations\004_inventory_and_seo.sql` (inventory history and the product SEO fields), and then
+   `database\migrations\005_shield.sql` (the attack barrier).
    (If you used the SQL tab before, paste the *contents* of the file, never its name.)
    Running one twice shows "Duplicate column" or "already exists", which is harmless.
 4. **Create the encryption key once:** `C:\xampp\php\php.exe database\generate_key.php`.
@@ -143,6 +144,35 @@ Does not apply to this app (single admin, one database, no public API): row-leve
 a public database key, cross-origin (CORS) access, private storage buckets.
 
 Update the bundled libraries from time to time: see `public/assets/vendor/VERSIONS.md`.
+
+### The Shield (attack barrier) and the Security page
+
+Every request is checked before any page runs (`app/Core/Shield.php`). A visitor is **blocked** when they
+- ask for a trap address no real visitor uses (`/wp-login.php`, `/.env`, `/phpmyadmin`, `/.git`, `/backup.sql` ...): blocked at once,
+- use a known hacking tool (sqlmap, nikto, nmap, wpscan, gobuster ...): blocked at once,
+- try to climb out of the folder (`../`, `%2e%2e`, null bytes, double-encoded): blocked at once,
+- put attack text in the address (`UNION SELECT`, `<script>`, `sleep(`, `php://`, `${jndi:` ...): blocked on the second try,
+- keep asking for pages that do not exist (more than 12 in 5 minutes), or send 5 forged Shopify/WooCommerce webhooks.
+
+A blocked address gets **only fake errors** (`app/Core/Decoy.php`): invented PHP crashes, database errors, gateway timeouts, Java and
+Python traces, a different one every time, for every address and method. It never reaches the login page, Settings or any key, and nothing
+in the fake errors is real. Blocks last 24 hours, doubling for each repeat (up to 7 days); a forged-webhook block lasts 30 minutes.
+
+Never blocked: you while you are logged in, this PC itself (unless `SHIELD_LOCAL=on` in `.env`, for testing), and addresses in `SHIELD_ALLOW_IPS`.
+If the database is down or the update was not run, the Shield switches itself off and the site works as before.
+
+**Security page** (System > Security): who is blocked and why, what was tried, **Unblock**, and **Block an address**.
+If you ever block yourself: `C:\xampp\php\php.exe bin\shield.php unblock YOUR.IP` (or `unblock all`, or `list`).
+
+Optional `.env` settings:
+- `ADMIN_ALLOW_IPS=203.0.113.7` makes the whole app invisible to everyone except these addresses (comma separated). Store webhooks and `/health` stay open.
+  Use it only with an address that does not change, or you lock yourself out (the command above fixes that).
+- `SHIELD_ALLOW_IPS=...` addresses that are never blocked.
+- `SHIELD_DELAY_MS=180` the small pause before a fake error (60-1500).
+- Behind a proxy or Cloudflare, also set `TRUST_PROXY=true`, otherwise every visitor looks like the proxy's address.
+
+**Integration lock.** Adding, changing or removing a Shopify, Delhivery or WooCommerce connection asks for your password again
+(valid for 10 minutes). Five wrong passwords end the session. A stolen login session alone cannot change the keys.
 
 ## Going live (later)
 
