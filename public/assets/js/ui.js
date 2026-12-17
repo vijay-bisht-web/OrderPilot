@@ -198,14 +198,120 @@
     }
     showTheme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
 
+    // The theme change sweeps across the page from the left edge like a growing bubble, with small bubbles popping along the way.
+    // It uses the browser's View Transitions: the new theme is revealed through a circle that expands. Where that is not
+    // available (or "reduce motion" is on) the theme simply fades over in a third of a second.
+    var DURATION = 1400;
+    var themeRun = null;
+
+    function ease(t) {   // cubic-bezier(.65, 0, .35, 1) solved for time: gives how far the sweep has got at time t
+        var x1 = 0.65, y1 = 0, x2 = 0.35, y2 = 1;
+        function bez(a, b, u) { return 3 * a * u * (1 - u) * (1 - u) + 3 * b * u * u * (1 - u) + u * u * u; }
+        var lo = 0, hi = 1;
+        for (var i = 0; i < 24; i++) { var mid = (lo + hi) / 2; if (bez(x1, x2, mid) < t) { lo = mid; } else { hi = mid; } }
+        return bez(y1, y2, (lo + hi) / 2);
+    }
+
+    function timeAt(progress) {   // inverse of ease(): the moment the sweep reaches this fraction of the page
+        var lo = 0, hi = 1;
+        for (var i = 0; i < 24; i++) { var mid = (lo + hi) / 2; if (ease(mid) < progress) { lo = mid; } else { hi = mid; } }
+        return (lo + hi) / 2;
+    }
+
+    function applyTheme(next) {
+        showTheme(next);
+        store('op-theme', next);
+        window.dispatchEvent(new Event('themechange'));
+    }
+
+    function sweepTheme(next) {
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var capable = typeof document.startViewTransition === 'function' && window.CSS && CSS.supports && CSS.supports('view-transition-class', 'x');
+
+        if (themeRun) { themeRun.skip(); }
+
+        if (reduce || !capable) {
+            root.classList.add('theme-anim');
+            applyTheme(next);
+            setTimeout(function () { root.classList.remove('theme-anim'); }, 350);
+            return;
+        }
+
+        var W = window.innerWidth, H = window.innerHeight;
+        var R = Math.ceil(Math.hypot(W, H / 2)) + 40;   // far enough to cover the farthest corner
+        var layer = document.createElement('div');
+        layer.className = 'tfx-layer ' + (next === 'dark' ? 'to-dark' : 'to-light');
+        layer.setAttribute('aria-hidden', 'true');
+
+        var ring = document.createElement('div');
+        ring.className = 'tfx tfx-ring';
+        ring.style.viewTransitionName = 'tfx-ring';
+        ring.style.top = (H / 2 - 100) + 'px';
+        layer.appendChild(ring);
+
+        var bubbles = [];
+        var COUNT = W < 700 ? 9 : 16;
+        for (var i = 0; i < COUNT; i++) {
+            var progress = (i + 0.4 + Math.random() * 0.5) / COUNT;
+            var angle = (Math.random() * 2 - 1) * 1.1;                   // up or down from the middle, in radians
+            var x = progress * R * Math.cos(angle);
+            var y = H / 2 + progress * R * Math.sin(angle) * 0.9;
+            var size = 16 + Math.round(Math.random() * 40);
+
+            if (x < size || x > W - size || y < size || y > H - size) { continue; }
+
+            var bubble = document.createElement('div');
+            bubble.className = 'tfx tfx-bubble';
+            bubble.style.cssText = 'left:' + Math.round(x - size / 2) + 'px;top:' + Math.round(y - size / 2) + 'px;width:' + size + 'px;height:' + size + 'px;';
+            bubble.style.viewTransitionName = 'tfx-b' + i;
+            layer.appendChild(bubble);
+            bubbles.push({ el: bubble, at: timeAt(Math.min(0.97, progress)) * DURATION });
+        }
+
+        document.body.appendChild(layer);
+        root.classList.add('theme-vt');
+
+        var transition = document.startViewTransition(function () { applyTheme(next); });
+        var animations = [];
+        var finished = false;
+
+        function cleanup() {
+            if (finished) { return; }
+            finished = true;
+            animations.forEach(function (a) { try { a.cancel(); } catch (e) { /* already finished */ } });
+            root.classList.remove('theme-vt');
+            if (layer.parentNode) { layer.parentNode.removeChild(layer); }
+            if (themeRun && themeRun.layer === layer) { themeRun = null; }
+        }
+
+        themeRun = { layer: layer, skip: function () { try { transition.skipTransition(); } catch (e) { /* ignore */ } cleanup(); } };
+
+        transition.ready.then(function () {
+            var easing = 'cubic-bezier(.65, 0, .35, 1)';
+
+            animations.push(root.animate(
+                { clipPath: ['circle(0px at 0px 50%)', 'circle(' + R + 'px at 0px 50%)'] },
+                { duration: DURATION, easing: easing, fill: 'both', pseudoElement: '::view-transition-new(root)' }
+            ));
+            animations.push(ring.animate(
+                [{ transform: 'scale(0)', opacity: 1 }, { transform: 'scale(' + (R / 100) + ')', opacity: 1, offset: 0.9 }, { transform: 'scale(' + (R / 100 * 1.04) + ')', opacity: 0 }],
+                { duration: DURATION, easing: easing, fill: 'both' }
+            ));
+
+            bubbles.forEach(function (b) {
+                animations.push(b.el.animate(
+                    [{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(1)', opacity: 1, offset: 0.55 }, { transform: 'scale(1.45)', opacity: 0 }],
+                    { duration: 520, delay: Math.max(0, b.at - 160), easing: 'ease-out', fill: 'both' }
+                ));
+            });
+        }, cleanup);
+
+        transition.finished.then(cleanup, cleanup);
+    }
+
     if (themeButton) {
         themeButton.addEventListener('click', function () {
-            var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-            root.classList.add('theme-anim');
-            showTheme(next);
-            store('op-theme', next);
-            window.dispatchEvent(new Event('themechange'));
-            setTimeout(function () { root.classList.remove('theme-anim'); }, 350);
+            sweepTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
         });
     }
 })();
