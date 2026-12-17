@@ -199,3 +199,7 @@ Optional `.env` settings:
 | `bin/backup.php` | Database backup |
 | `tests/run.php` | Automated checks |
 | `storage/logs` | Error log (ignored by Git) |
+
+## Colour palette
+
+OrderPilot uses the **Royal Sapphire** palette (`#091747`, `#0D2C8E`, `#1746A2`, `#3B82F6`, `#7DB2FF`, `#E6F0FF`). The colours are defined once as tokens at the top of `public/assets/css/app.css` (light) and in the dark-theme block further down, so a new palette only needs those values, `motion.css` (glow and aurora) and the chart colours in `app/Views/dashboard.php` changed.

@@ -22,7 +22,7 @@ $menu = [
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#e9f1f9">
+    <meta name="theme-color" content="#E6F0FF">
     <meta name="robots" content="noindex, nofollow">
     <title>OrderPilot</title>
     <link href="<?= asset('vendor/bootstrap/bootstrap.min.css') ?>" rel="stylesheet">

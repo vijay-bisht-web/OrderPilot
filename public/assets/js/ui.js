@@ -194,7 +194,7 @@
             themeButton.setAttribute('title', 'Switch to ' + next + ' theme');
         }
         var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) { meta.setAttribute('content', theme === 'dark' ? '#0b1420' : '#e9f1f9'); }
+        if (meta) { meta.setAttribute('content', theme === 'dark' ? '#091747' : '#E6F0FF'); }
     }
     showTheme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
 
