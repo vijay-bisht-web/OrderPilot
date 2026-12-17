@@ -18,6 +18,14 @@ class ImportController
             'header' => ['name', 'phone', 'email', 'address', 'city', 'state', 'pincode'],
             'sample' => ['Himanshu', '7717661385', '', 'Gali no. 7, Tajpur road', 'Ludhiana', 'Punjab', '141007'],
         ],
+        'inventory' => [
+            'header' => ['sku', 'quantity', 'mode'],
+            'sample' => ['ROMP-BLU-0-3', '10', 'add'],   // mode: set (default), add or remove
+        ],
+        'seo' => [
+            'header' => ['product_name', 'handle', 'meta_title', 'meta_description', 'description'],
+            'sample' => ['Romper', 'cotton-romper', 'Cotton Romper for Babies | BabyZone', 'Soft, breathable cotton romper for newborns and babies. Easy snaps, gentle on skin. Free delivery over Rs 999.', ''],
+        ],
         'orders' => [
             'header' => ['order_ref', 'customer_phone', 'sku', 'quantity', 'payment_method', 'shipping_charge', 'discount'],
             'sample' => ['A1', '7717661385', 'ROMP-BLU-0-3', '2', 'cod', '70', '0'],
@@ -48,12 +56,14 @@ class ImportController
         }
 
         // Go back to the page the upload came from (products, customers or orders)
-        $backTo = '/' . $type;
+        $backTo = $type === 'seo' ? '/products' : '/' . $type;
 
         $required = match ($type) {
             'products'  => ['product_name', 'sku', 'price', 'stock'],
             'customers' => ['name', 'phone'],
             'orders'    => ['order_ref', 'customer_phone', 'sku', 'quantity'],
+            'inventory' => ['sku', 'quantity'],
+            'seo'       => ['product_name'],
         };
 
         [$rows, $problem] = csvRead($_FILES['file'] ?? [], $required);
@@ -74,6 +84,8 @@ class ImportController
                 'products'  => $this->products($db, $rows, $errors),
                 'customers' => $this->customers($db, $rows, $errors),
                 'orders'    => $this->orders($db, $rows, $errors),
+                'inventory' => $this->inventory($db, $rows, $errors),
+                'seo'       => $this->seo($db, $rows, $errors),
             };
         } catch (Throwable $exception) {
             $db->rollBack();
@@ -151,11 +163,126 @@ class ImportController
                 }
 
                 $addVariant->execute([$productIds[$key], $sku, $row['size'] ?? '', $row['colour'] ?? '', $price, $gst, $stock]);
+                InventoryService::log($db, (int) $db->lastInsertId(), $stock, 'initial');
                 $variants++;
             }
         }
 
         return "Imported $variants variant(s) and $newProducts new product(s).";
+    }
+
+    /** Sets, adds or removes stock by SKU. All-or-nothing; one ledger batch so it can be undone. */
+    private function inventory(PDO $db, array $rows, array &$errors): string
+    {
+        $find  = $db->prepare('SELECT id FROM product_variants WHERE sku = ?');
+        $batch = InventoryService::newBatch();
+        $seen  = [];
+        $plan  = [];
+
+        foreach ($rows as $line => $row) {
+            $sku  = $row['sku'];
+            $qty  = filter_var($row['quantity'], FILTER_VALIDATE_INT);
+            $mode = strtolower(($row['mode'] ?? '') ?: 'set');
+
+            if ($sku === '') {
+                $errors[] = "Line $line: sku is required.";
+            } elseif ($qty === false || $qty < 0 || $qty > 9999999) {
+                $errors[] = "Line $line: quantity must be a whole number (0 or more).";
+            } elseif (!in_array($mode, ['set', 'add', 'remove'], true)) {
+                $errors[] = "Line $line: mode must be set, add or remove (or empty for set).";
+            } elseif ($mode !== 'set' && $qty < 1) {
+                $errors[] = "Line $line: quantity must be above zero for $mode.";
+            } elseif (isset($seen[strtolower($sku)])) {
+                $errors[] = "Line $line: SKU $sku appears twice in the file.";
+            } else {
+                $find->execute([$sku]);
+                $id = $find->fetchColumn();
+
+                if (!$id) {
+                    $errors[] = "Line $line: SKU $sku does not exist. Add it under Products first.";
+                    continue;
+                }
+
+                $seen[strtolower($sku)] = true;
+                $plan[] = [(int) $id, $mode, $qty];
+            }
+        }
+
+        if ($errors) {
+            return '';
+        }
+
+        $changed = 0;
+        foreach ($plan as [$id, $mode, $qty]) {
+            $result = match ($mode) {
+                'add'    => InventoryService::adjust($db, $id, $qty, 'import', ['batch' => $batch]),
+                'remove' => InventoryService::adjust($db, $id, -$qty, 'import', ['batch' => $batch]),
+                default  => InventoryService::set($db, $id, $qty, 'import', ['batch' => $batch]),
+            };
+            $changed += $result['before'] !== $result['after'] ? 1 : 0;
+        }
+
+        if ($changed) {
+            $_SESSION['inv_undo'] = ['batch' => $batch, 'count' => $changed, 'label' => "CSV import changed $changed variant" . ($changed === 1 ? '' : 's'), 'at' => time()];
+        }
+
+        return "Stock updated for $changed variant(s)" . (count($plan) - $changed ? ' (' . (count($plan) - $changed) . ' already had that stock)' : '') . '.';
+    }
+
+    /** Updates handle, meta title/description and description of EXISTING products by name. Empty cells leave a value unchanged. */
+    private function seo(PDO $db, array $rows, array &$errors): string
+    {
+        $find   = $db->prepare('SELECT id FROM products WHERE name = ? LIMIT 1');
+        $seen   = [];
+        $plan   = [];
+
+        foreach ($rows as $line => $row) {
+            $name   = $row['product_name'];
+            $title  = trim($row['meta_title'] ?? '');
+            $meta   = trim($row['meta_description'] ?? '');
+            $handle = trim($row['handle'] ?? '');
+
+            if ($name === '') {
+                $errors[] = "Line $line: product_name is required.";
+                continue;
+            }
+            if (isset($seen[strtolower($name)])) {
+                $errors[] = "Line $line: the product $name appears twice in the file.";
+                continue;
+            }
+            $seen[strtolower($name)] = true;
+
+            if (mb_strlen($title) > Seo::TITLE_MAX) {
+                $errors[] = "Line $line: meta_title is " . mb_strlen($title) . ' characters; the limit is ' . Seo::TITLE_MAX . '.';
+            }
+            if (mb_strlen($meta) > Seo::DESC_MAX) {
+                $errors[] = "Line $line: meta_description is " . mb_strlen($meta) . ' characters; the limit is ' . Seo::DESC_MAX . '.';
+            }
+
+            $find->execute([$name]);
+            $id = $find->fetchColumn();
+
+            if (!$id) {
+                $errors[] = "Line $line: no product named $name. Names must match exactly.";
+                continue;
+            }
+
+            $plan[] = [(int) $id, $handle !== '' ? Seo::handle($handle) : null, $title ?: null, $meta ?: null, trim($row['description'] ?? '') ?: null];
+        }
+
+        if ($errors) {
+            return '';
+        }
+
+        $update = $db->prepare(
+            'UPDATE products SET handle = COALESCE(?, handle), meta_title = COALESCE(?, meta_title),
+                meta_description = COALESCE(?, meta_description), description = COALESCE(?, description) WHERE id = ?'
+        );
+        foreach ($plan as [$id, $handle, $title, $meta, $desc]) {
+            $update->execute([$handle, $title, $meta, $desc, $id]);
+        }
+
+        return 'Updated the SEO details of ' . count($plan) . ' product(s).';
     }
 
     private function customers(PDO $db, array $rows, array &$errors): string

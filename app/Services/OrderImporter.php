@@ -124,6 +124,7 @@ class OrderImporter
             if (!$variant['created']) {
                 // Stock may go below zero when the store sold something we thought was out. That is a signal, not an error.
                 $db->prepare('UPDATE product_variants SET stock = stock - ? WHERE id = ?')->execute([$item['quantity'], $variant['id']]);
+                InventoryService::log($db, (int) $variant['id'], -(int) $item['quantity'], 'sync', ['order_id' => $orderId]);
             }
         }
 

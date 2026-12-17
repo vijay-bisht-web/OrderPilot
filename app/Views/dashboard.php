@@ -16,6 +16,10 @@ $cards = [
     ['RTO parcels coming back',     $stats['rtoMoving'],        '/rto',                       'return',  '',          false, false],
     ['Returned',                    $stats['returned'],         '/orders?status=returned',    'undo',    'bad',       false, false],
     ['Cancelled',                   $stats['cancelled'],        '/orders?status=cancelled',   'x',       'bad',       false, false],
+    ['Low stock variants',          $stats['stock']['low_n'],   '/inventory?status=low',      'alert',   '',          false, true],
+    ['Out of stock variants',       $stats['stock']['out_n'],   '/inventory?status=out',      'x',       'bad',       false, true],
+    ['Units in stock',              $stats['stock']['units'],   '/inventory',                 'warehouse', '',        false, false],
+    ['Stock value',                 $stats['stock']['value'],   '/inventory?sort=value',      'rupee',   'money',     true,  false],
 ];
 ?>
 <div class="page-head">

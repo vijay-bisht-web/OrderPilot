@@ -12,7 +12,8 @@ PHP 8.4 · MariaDB 10.11 · Apache · Bootstrap 5 · Chart.js
 2. In the VS Code terminal: `cd C:\xampp\htdocs\OrderPilot` then `git pull origin main`.
 3. **Run the database updates once each, in order.** Open `http://localhost/phpmyadmin`, click `orderpilot`,
    open the **Import** tab, choose `database\migrations\002_integrations_shipping_sync.sql`, click **Import**.
-   Then do the same with `database\migrations\003_security_hardening.sql`.
+   Then do the same with `database\migrations\003_security_hardening.sql`, and then
+   `database\migrations\004_inventory_and_seo.sql` (inventory history and the product SEO fields).
    (If you used the SQL tab before, paste the *contents* of the file, never its name.)
    Running one twice shows "Duplicate column" or "already exists", which is harmless.
 4. **Create the encryption key once:** `C:\xampp\php\php.exe database\generate_key.php`.
@@ -68,6 +69,29 @@ The Shipments page also has a **Refresh tracking** button.
 
 It empties the database it runs on, so it refuses any name that does not end in `_test`.
 Expect `0 failed` at the end.
+
+## Inventory and product SEO
+
+**Inventory** (Sales > Inventory) lists every variant with its stock.
+- Filter tiles: **All / In stock / Low stock / Out of stock**. Low stock means 5 units or fewer; change it in `config/inventory.php`.
+- Press **+ / -** (hold Shift for 10) or type a number on as many rows as you like, then press **Save changes** once.
+  If someone changed a row while you were editing, that row is skipped and you are told.
+- **Bulk update:** tick rows (or "select all matching" to cover every page of a filter), then **Add**, **Remove** or **Set to** a quantity.
+  Stock never goes below zero.
+- Every change is written to a history (the clock button on each row). **Undo** reverses the last save, bulk update or import for 30 minutes.
+- **CSV:** *Export CSV* respects the current filter; *Import CSV* takes `sku, quantity, mode` (set, add or remove). A file is imported all or nothing.
+- Orders, returns and synced store orders write to the same history, so it always adds up.
+
+**Products** (Sales > Products): click a product name to open it.
+- Edit name, description, web address, **meta title** and **meta description**. A live counter, a colour bar and a flag sit under each field,
+  with a preview of how the result looks on Google, an SEO checklist and a score.
+- The limits count **characters, not words**. Google shows about 60 characters of a title and 160 of a description.
+  Shopify refuses more than 70 and 320. So: up to 60 / 160 is green, 61-70 / 161-320 is amber ("may be cut off"),
+  and over 70 / 320 is red and cannot be saved.
+- **Suggest from product** drafts the text. **Draft all missing SEO** (top of the page) fills only empty fields and never changes existing text.
+- **SEO CSV** (export, template, import) edits `product_name, handle, meta_title, meta_description, description` in bulk.
+
+These meta fields are stored in OrderPilot. They are not yet pushed to Shopify.
 
 ## Look and feel
 

@@ -3,9 +3,15 @@ $path  = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 $adminName = (string) ($_SESSION['admin_name'] ?? 'Admin');
 $initials  = strtoupper(mb_substr($adminName, 0, 1) . (mb_substr(strrchr(' ' . $adminName, ' '), 1, 1) ?: ''));
 
+try {
+    $stockAlerts = (int) getConnection()->query('SELECT COUNT(*) FROM product_variants WHERE stock <= ' . InventoryService::lowAt())->fetchColumn();
+} catch (Throwable $e) {
+    $stockAlerts = 0;
+}
+
 $menu = [
     'Overview' => [['/', 'Dashboard', 'dashboard', true], ['/reports', 'Reports', 'chart', false]],
-    'Sales'    => [['/orders', 'Orders', 'bag', false], ['/products', 'Products', 'package', false], ['/customers', 'Customers', 'users', false]],
+    'Sales'    => [['/orders', 'Orders', 'bag', false], ['/products', 'Products', 'package', false], ['/inventory', 'Inventory', 'warehouse', false], ['/customers', 'Customers', 'users', false]],
     'Shipping' => [['/shipments', 'Shipments', 'truck', false], ['/ndr', 'Failed deliveries', 'alert', false], ['/rto', 'RTO', 'return', false]],
     'Money'    => [['/payments', 'Payments', 'rupee', false], ['/returns', 'Returns and refunds', 'undo', false]],
     'System'   => [['/settings', 'Settings', 'sliders', false], ['/logs', 'Logs', 'file', false]],
@@ -22,6 +28,7 @@ $menu = [
     <link href="<?= asset('vendor/bootstrap/bootstrap.min.css') ?>" rel="stylesheet">
     <link href="<?= asset('css/app.css') ?>" rel="stylesheet">
     <link href="<?= asset('css/motion.css') ?>" rel="stylesheet">
+    <link href="<?= asset('css/pages.css') ?>" rel="stylesheet">
     <?php require __DIR__ . '/../partials/theme_boot.php'; ?>
 </head>
 <body>
@@ -57,6 +64,7 @@ $menu = [
                                 <?php $on = $exact ? $path === $href : str_starts_with($path, $href); ?>
                                 <a class="side-link <?= $on ? 'active' : '' ?>" href="<?= $href ?>" title="<?= e($label) ?>" <?= $on ? 'aria-current="page"' : '' ?>>
                                     <?= icon($iconName) ?><span><?= e($label) ?></span>
+                                    <?php if ($href === '/inventory' && $stockAlerts > 0): ?><span class="side-badge" title="<?= $stockAlerts ?> variants low or out of stock"><?= $stockAlerts > 99 ? '99+' : $stockAlerts ?></span><?php endif; ?>
                                 </a>
                             <?php endforeach; ?>
                         </div></div>

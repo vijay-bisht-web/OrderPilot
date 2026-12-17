@@ -64,6 +64,8 @@ class OrderService
                 throw new InvalidArgumentException('Not enough stock for ' . $variant['sku'] . '.');
             }
 
+            InventoryService::log($db, (int) $variant['id'], -$quantity, 'order', ['order_id' => $orderId]);
+
             $insertItem->execute([$orderId, $variant['id'], $variant['product_name'], $variant['sku'], $quantity, $variant['price']]);
 
             $lineTotal = $variant['price'] * $quantity;
@@ -197,6 +199,7 @@ class OrderService
 
         foreach ($items->fetchAll() as $item) {
             $restock->execute([$item['quantity'], $item['variant_id']]);
+            InventoryService::log($db, (int) $item['variant_id'], (int) $item['quantity'], 'restock', ['order_id' => $orderId]);
         }
     }
 

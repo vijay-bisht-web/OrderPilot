@@ -41,6 +41,17 @@ $page('GET', '/products/export', 'ProductController', 'export');
 $page('POST', '/products', 'ProductController', 'store');
 $page('GET', '/products/variants', 'ProductController', 'variants', fn () => [(int) ($_GET['id'] ?? 0)]);
 $page('POST', '/products/variants', 'ProductController', 'storeVariant');
+$page('POST', '/products/save', 'ProductController', 'save');
+$page('POST', '/products/seo-autofill', 'ProductController', 'seoAutofill');
+$page('GET', '/products/seo-export', 'ProductController', 'seoExport');
+
+// Inventory
+$page('GET', '/inventory', 'InventoryController', 'index');
+$page('GET', '/inventory/export', 'InventoryController', 'export');
+$page('GET', '/inventory/history', 'InventoryController', 'history');
+$page('POST', '/inventory/save', 'InventoryController', 'save');
+$page('POST', '/inventory/bulk', 'InventoryController', 'bulk');
+$page('POST', '/inventory/undo', 'InventoryController', 'undo');
 
 // Customers
 $page('GET', '/customers', 'CustomerController', 'index');

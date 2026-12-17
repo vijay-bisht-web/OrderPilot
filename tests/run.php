@@ -452,5 +452,50 @@ check('client ip takes the last (proxy-added) entry', clientIp() === '1.2.3.4');
 putenv('TRUST_PROXY');
 unset($_SERVER['HTTP_X_FORWARDED_FOR']);
 
+// ---------------------------------------------------------------- SEO rules (limits are in characters)
+$lv = fn (int $n, string $k) => Seo::check(str_repeat('a', $n), $k)['level'];
+check('seo title: empty', Seo::check('', 'title')['level'] === 'empty');
+check('seo title: 29 short, 30 good, 60 good', $lv(29, 'title') === 'short' && $lv(30, 'title') === 'good' && $lv(60, 'title') === 'good');
+check('seo title: 61 warns, 70 still saves, 71 is an error', $lv(61, 'title') === 'long' && $lv(70, 'title') === 'long' && $lv(71, 'title') === 'over');
+check('seo description: 69 short, 70 and 160 good', $lv(69, 'description') === 'short' && $lv(70, 'description') === 'good' && $lv(160, 'description') === 'good');
+check('seo description: 161 warns, 320 saves, 321 is an error', $lv(161, 'description') === 'long' && $lv(320, 'description') === 'long' && $lv(321, 'description') === 'over');
+check('seo counts characters not bytes', Seo::check(str_repeat('é', 60), 'title')['level'] === 'good' && Seo::check(str_repeat('é', 71), 'title')['level'] === 'over');
+check('seo error message says how many characters over', str_contains(Seo::check(str_repeat('a', 75), 'title')['message'], '5 characters'));
+check('seo score', Seo::score(str_repeat('a', 40), str_repeat('b', 100)) === 100 && Seo::score('', '') === 0 && Seo::score('a', 'b') === 50 && Seo::score(str_repeat('a', 80), str_repeat('b', 100)) === 75);
+check('seo issues count', Seo::issues('', '') === 2 && Seo::issues(str_repeat('a', 40), str_repeat('b', 100)) === 0);
+check('seo handle', Seo::handle('Cotton Romper (Blue) 0-3m!') === 'cotton-romper-blue-0-3m' && Seo::handle('  --  ') === '');
+check('seo cut keeps whole words and fits', (function () { $c = Seo::cut(str_repeat('lovely word ', 40), 60); return mb_strlen($c) <= 60 && str_ends_with($c, '…') && !str_contains($c, 'lovelyw'); })());
+check('seo cut leaves short text alone', Seo::cut('Short text', 60) === 'Short text');
+check('seo suggested title fits', mb_strlen(Seo::suggestTitle(str_repeat('Long name ', 12), 'BabyZone')) <= Seo::TITLE_WARN && Seo::suggestTitle('Romper', 'BabyZone') === 'Romper | BabyZone');
+check('seo suggested description fits', mb_strlen(Seo::suggestDescription(str_repeat('Soft cotton. ', 40), 'Romper', 'BabyZone')) <= Seo::DESC_WARN && str_contains(Seo::suggestDescription('', 'Romper', 'BabyZone'), 'Romper'));
+
+// ---------------------------------------------------------------- Inventory ledger
+$moves = fn (int $v) => $db->query("SELECT change_qty, stock_after, reason FROM stock_movements WHERE variant_id = $v ORDER BY id")->fetchAll();
+$m1 = $moves($v1);
+check('order and cancel are in the ledger', count($m1) === 2 && (int) $m1[0]['change_qty'] === -2 && $m1[0]['reason'] === 'order' && (int) $m1[1]['change_qty'] === 2 && $m1[1]['reason'] === 'restock' && (int) $m1[1]['stock_after'] === 10);
+
+$iv = addProduct('INV-1', 100, 10);
+$db->beginTransaction();
+$r = InventoryService::adjust($db, $iv, -4, 'manual', ['batch' => 'batch00000000001']);
+$db->commit();
+check('adjust changes stock and reports before/after', stockOf($iv) === 6 && $r['before'] === 10 && $r['after'] === 6);
+$db->beginTransaction();
+$r = InventoryService::adjust($db, $iv, -100, 'bulk');
+$db->commit();
+check('stock never goes below zero and the ledger shows the real change', stockOf($iv) === 0 && (int) array_values(array_slice($moves($iv), -1))[0]['change_qty'] === -6);
+$db->beginTransaction();
+InventoryService::set($db, $iv, 25, 'manual');
+$db->commit();
+check('set writes an exact number', stockOf($iv) === 25 && (int) array_values(array_slice($moves($iv), -1))[0]['stock_after'] === 25);
+$db->beginTransaction();
+InventoryService::adjust($db, $iv, 0, 'manual');
+$db->commit();
+check('no-change is not logged', count($moves($iv)) === 3);
+check('stock status thresholds', InventoryService::status(0) === 'out' && InventoryService::status(1) === 'low' && InventoryService::status(5) === 'low' && InventoryService::status(6) === 'in');
+check('missing variant is refused', throws(function () use ($db) { $db->beginTransaction(); InventoryService::adjust($db, 999999, 1, 'manual'); }, 'no longer exists'));
+$db->rollBack();
+$sum = InventoryService::summary($db);
+check('summary counts add up', (int) $sum['variants'] === (int) $sum['in_n'] + (int) $sum['low_n'] + (int) $sum['out_n']);
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

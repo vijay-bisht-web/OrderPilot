@@ -28,6 +28,7 @@ class DashboardController
         $stats['rtoMoving']   = (int) $db->query("SELECT COUNT(*) FROM shipments WHERE rto_status IN ('initiated','in_transit')")->fetchColumn();
         $stats['inTransit']   = (int) $db->query("SELECT COUNT(*) FROM shipments WHERE cancelled_at IS NULL AND shipped_at IS NOT NULL AND delivered_at IS NULL AND rto_status = 'none'")->fetchColumn();
         $stats['refundsDue']  = array_sum(array_column(PaymentController::refundsDue($db), 'due'));
+        $stats['stock']       = InventoryService::summary($db);
 
         // Last 30 days, one point per day (days without orders show 0)
         $perDay = [];
