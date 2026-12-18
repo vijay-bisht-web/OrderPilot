@@ -79,8 +79,8 @@
             <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
             <div class="col-4"><input type="date" name="date" class="form-control" value="<?= date('Y-m-d') ?>" min="<?= date('Y-m-d') ?>" required></div>
             <div class="col-3"><input type="time" name="time" class="form-control" value="15:00" required></div>
-            <div class="col-3"><input type="number" name="packages" class="form-control" min="1" value="1" required></div>
-            <div class="col-2"><button class="btn btn-primary w-100">Request</button></div>
+            <div class="col-2"><input type="number" name="packages" class="form-control" min="1" value="1" required></div>
+            <div class="col-3"><button class="btn btn-primary w-100 text-nowrap">Request</button></div>
         </form>
         <div class="form-text">Date, time and number of parcels for Delhivery to collect from your pickup location.</div>
     </div>
