@@ -14,6 +14,7 @@ class InventoryService
         'order'   => 'Order placed',
         'restock' => 'Order cancelled / returned',
         'sync'    => 'Store sync',
+    'shopify' => 'Copied from Shopify',
         'undo'    => 'Undo',
     ];
 
@@ -56,6 +57,8 @@ class InventoryService
             $variantId, $delta, $after, $reason, isset($opts['note']) ? mb_substr((string) $opts['note'], 0, 255) : null,
             $opts['batch'] ?? null, $opts['order_id'] ?? null, $_SESSION['admin_id'] ?? null,
         ]);
+
+        StockPush::consider($db, $variantId, $delta, $reason, isset($opts['order_id']) ? (int) $opts['order_id'] : null);
     }
 
     /**

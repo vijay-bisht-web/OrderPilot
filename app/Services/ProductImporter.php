@@ -49,7 +49,7 @@ class ProductImporter
                         $touched   = true;
 
                         if ($updateStock && (int) $have['stock'] !== $v['stock']) {
-                            InventoryService::set($db, (int) $have['id'], $v['stock'], 'import', ['batch' => $batch, 'note' => 'Copied from store']);
+                            InventoryService::set($db, (int) $have['id'], $v['stock'], 'shopify', ['batch' => $batch, 'note' => 'Copied from store']);
                             $r['updated']++;
                         } else {
                             $r['unchanged']++;
@@ -76,7 +76,7 @@ class ProductImporter
 
                     $db->prepare('INSERT INTO product_variants (product_id, sku, size, colour, price, gst_percent, stock) VALUES (?, ?, ?, ?, ?, 0, ?)')
                        ->execute([$productId, $v['sku'], $v['size'], $v['colour'], $v['price'], $v['stock']]);
-                    InventoryService::log($db, (int) $db->lastInsertId(), $v['stock'], 'import', ['batch' => $batch, 'note' => 'Copied from store']);
+                    InventoryService::log($db, (int) $db->lastInsertId(), $v['stock'], 'shopify', ['batch' => $batch, 'note' => 'Copied from store']);
                     $r['created']++;
                     $touched = true;
                 }

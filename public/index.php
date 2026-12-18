@@ -51,6 +51,7 @@ $page('GET', '/inventory/export', 'InventoryController', 'export');
 $page('GET', '/inventory/history', 'InventoryController', 'history');
 $page('POST', '/inventory/save', 'InventoryController', 'save');
 $page('POST', '/inventory/shopify-import', 'InventoryController', 'shopifyImport');
+$page('POST', '/inventory/shopify-push', 'InventoryController', 'shopifyPush');
 $page('POST', '/inventory/bulk', 'InventoryController', 'bulk');
 $page('POST', '/inventory/undo', 'InventoryController', 'undo');
 

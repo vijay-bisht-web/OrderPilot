@@ -217,3 +217,15 @@ If Shopify already sends your orders to Delhivery (New, then Ready to ship), Ord
 ## Copying your Shopify products into Inventory
 
 Inventory has an **Import from Shopify** button (visible when Shopify is connected). It reads your products and copies each variant's SKU, size, colour, price, stock, handle and SEO title/description (`ProductImporter`). Rules: a SKU already in OrderPilot is never duplicated and keeps its price and GST %; new SKUs start at GST 0 % (set it afterwards); stock is copied for new SKUs, and for existing SKUs only if **Update stock** is ticked; SEO text only fills blanks; archived products and variants without a SKU are skipped. Every stock change is written to the stock history. The Shopify app needs the `read_products` and `read_inventory` scopes.
+
+## Stock added in OrderPilot also changes Shopify
+
+When Shopify is connected, stock you add or remove in OrderPilot is sent to Shopify as a **change** (for example +20), not as a total, so sales made in Shopify in the meantime are never overwritten.
+
+* **Sent:** edits on the Inventory page (+/-), bulk add/remove/set, CSV inventory import, Undo, and stock used by orders you create in OrderPilot (also returned to Shopify on cancel/return).
+* **Not sent:** stock from Shopify orders (Shopify already took it), and the "Import from Shopify" copy.
+* **If Shopify says no** (token, scope, SKU not found), the change waits in a queue. The Inventory page shows "N variants not yet updated in Shopify" with a **Retry now** button, and the background worker retries too.
+* **Needed on the Shopify app:** scopes `read_inventory`, `write_inventory` and `read_locations`. Release a new version and update the app on the store.
+* **Settings > Shopify:** "Send stock changes to Shopify" (Yes/No) and, only if you have several locations, "Stock location ID".
+* **Match is by SKU.** A SKU missing in Shopify, or used twice there, is reported and not sent.
+* Database: run `database/migrations/006_stock_push.sql` once (phpMyAdmin > Import).

@@ -35,6 +35,14 @@ $exportQs = queryWith(['page' => null]);
     </div>
 </div>
 
+<?php if (StockPush::enabled()): $push = StockPush::status(getConnection()); if ($push['pending'] > 0): ?>
+    <form method="post" action="/inventory/shopify-push" class="undo-bar">
+        <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+        <span><?= icon('history', 16) ?> <?= (int) $push['pending'] ?> variant<?= $push['pending'] === 1 ? '' : 's' ?> not yet updated in Shopify<?= $push['error'] ? ': ' . e($push['error']) : '.' ?></span>
+        <button class="btn btn-outline-secondary btn-sm">Retry now</button>
+    </form>
+<?php endif; endif; ?>
+
 <?php if ($undo): ?>
     <form method="post" action="/inventory/undo" class="undo-bar">
         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">

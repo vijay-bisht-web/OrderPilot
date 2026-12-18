@@ -40,6 +40,8 @@ class Integrations
                 'api_version'   => ['label' => 'API version', 'default' => '2026-10'],
                 'sync_days_back'=> ['label' => 'First sync: days back', 'default' => '30'],
                 'cod_gateways'  => ['label' => 'COD payment names', 'default' => 'cash on delivery,cod', 'help' => 'Orders paid with these gateways are treated as COD. Comma separated.'],
+                'push_stock'    => ['label' => 'Send stock changes to Shopify', 'type' => 'select', 'options' => ['on' => 'Yes: stock added or removed here also changes Shopify', 'off' => 'No: keep stock only in OrderPilot'], 'default' => 'on'],
+                'location_id'   => ['label' => 'Stock location ID (optional)', 'help' => 'Only needed if your store has more than one location. Shopify admin > Settings > Locations > open one > the number in the address bar.'],
             ],
             'required' => ['shop_domain', 'client_id', 'client_secret'],
         ],

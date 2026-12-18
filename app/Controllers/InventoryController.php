@@ -75,6 +75,20 @@ class InventoryController
         redirect('/inventory');
     }
 
+    /** "Retry now" on the banner: sends everything still waiting for Shopify. */
+    public function shopifyPush(): void
+    {
+        if (!StockPush::enabled()) {
+            flash('danger', 'Sending stock to Shopify is off or Shopify is not connected (Settings).');
+            redirect('/inventory');
+        }
+
+        @set_time_limit(120);
+        $result = StockPush::flush(getConnection(), true);
+        flash($result['failed'] ? 'danger' : 'success', 'Shopify stock: ' . $result['message']);
+        redirect('/inventory');
+    }
+
     /** Saves the +/- edits from the grid. Each change carries the number the admin saw ("from"), so a row that changed meanwhile is skipped, not overwritten. */
     public function save(): void
     {
@@ -204,6 +218,7 @@ class InventoryController
         $db->prepare("UPDATE product_variants v JOIN products p ON p.id = v.product_id SET v.stock = $new WHERE $where")
            ->execute(array_merge([$qty], $args));
 
+        StockPush::enqueueBatch($db, $batch);
         $db->commit();
 
         if ($changed === 0) {
@@ -251,6 +266,7 @@ class InventoryController
         )->execute([$batch]);
 
         $db->prepare("UPDATE stock_movements m SET m.undone = 1 WHERE m.batch = ? AND $reasons")->execute([$batch]);
+        StockPush::enqueueBatch($db, $newBatch);
         $db->commit();
 
         unset($_SESSION['inv_undo']);

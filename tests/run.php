@@ -329,7 +329,7 @@ $run = ProductImporter::fromStore($db, [$np, array_merge($np, ['name' => 'Old th
 check('import creates variants and one product', $run['created'] === 2 && $run['products'] === 1 && $run['skipped'] === 1, json_encode($run));
 check('imported price, stock, SEO saved', (float) scalar("SELECT price FROM product_variants WHERE sku = 'CR-0-3'") === 799.0 && (int) scalar("SELECT stock FROM product_variants WHERE sku = 'CR-0-3'") === 12 && scalar("SELECT meta_title FROM products WHERE handle = 'cotton-romper'") === 'Cotton Romper for babies');
 check('archived products are not imported', (int) scalar("SELECT COUNT(*) FROM product_variants WHERE sku = 'OLD-1'") === 0);
-check('stock history written', (int) scalar("SELECT COUNT(*) FROM stock_movements m JOIN product_variants v ON v.id = m.variant_id WHERE v.sku = 'CR-0-3' AND m.reason = 'import'") === 1);
+check('stock history written', (int) scalar("SELECT COUNT(*) FROM stock_movements m JOIN product_variants v ON v.id = m.variant_id WHERE v.sku = 'CR-0-3' AND m.reason = 'shopify'") === 1);
 
 $db->exec("UPDATE product_variants SET price = 700, stock = 3 WHERE sku = 'CR-0-3'");
 $db->exec("UPDATE products SET meta_description = 'Mine' WHERE handle = 'cotton-romper'");
@@ -597,6 +597,172 @@ for ($i = 0; $i < 40; $i++) {
     $seen[md5((string) ob_get_clean())] = 1;
 }
 check('decoy: output varies between calls', count($seen) > 5);
+
+
+// ---------------------------------------------------------------- Stock push (OrderPilot -> Shopify)
+
+$db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
+$db->exec('DELETE FROM stock_push');
+StockPush::reset();
+check('push is off without Shopify', StockPush::enabled() === false);
+
+$pv = $db->query('SELECT id, sku FROM product_variants ORDER BY id LIMIT 1')->fetch();
+$pv2 = $db->query('SELECT id, sku FROM product_variants ORDER BY id LIMIT 1 OFFSET 1')->fetch();
+check('push test has two variants', $pv && $pv2);
+$db->beginTransaction();
+InventoryService::adjust($db, (int) $pv['id'], 3, 'manual');
+$db->commit();
+check('nothing queued while Shopify is not connected', (int) scalar('SELECT COUNT(*) FROM stock_push') === 0);
+
+$pushCfg = $shopConfig + ['location_id' => '', 'push_stock' => 'on'];
+$db->prepare("INSERT INTO integrations (provider, label, config_encrypted) VALUES ('shopify', 'Push', ?)")->execute([Crypto::encrypt(json_encode($pushCfg + ['token' => 'shpat_abc', 'token_expires_at' => time() + 5000]))]);
+$pushId = (int) $db->lastInsertId();
+StockPush::reset();
+check('push is on with Shopify connected', StockPush::enabled() === true);
+
+$reasonsQueued = static function () use ($db) { return (int) scalar('SELECT COUNT(*) FROM stock_push'); };
+
+$db->beginTransaction();
+InventoryService::adjust($db, (int) $pv['id'], 20, 'manual');
+InventoryService::adjust($db, (int) $pv['id'], 5, 'sync');
+InventoryService::adjust($db, (int) $pv['id'], 7, 'shopify');
+InventoryService::adjust($db, (int) $pv['id'], 9, 'initial');
+$db->commit();
+check('only the manual +20 is queued', $reasonsQueued() === 1 && (int) scalar('SELECT delta FROM stock_push') === 20);
+
+$db->beginTransaction();
+InventoryService::adjust($db, (int) $pv['id'], 4, 'manual');
+InventoryService::adjust($db, (int) $pv['id'], -4, 'manual');
+$db->rollBack();
+check('a rolled back change is not queued', $reasonsQueued() === 1);
+
+// bulk-style raw SQL path
+$batch = InventoryService::newBatch();
+$db->prepare("INSERT INTO stock_movements (variant_id, change_qty, stock_after, reason, batch) VALUES (?, 10, 10, 'bulk', ?)")->execute([$pv2['id'], $batch]);
+StockPush::enqueueBatch($db, $batch);
+check('enqueueBatch queues the batch lines', $reasonsQueued() === 2);
+
+$sent = []; $itemsFor = [$pv['sku'] => 'gid://shopify/InventoryItem/11', $pv2['sku'] => 'gid://shopify/InventoryItem/22'];
+HttpClient::$fake = function (array $request) use (&$sent, &$itemsFor) {
+    $body  = json_decode($request['body'], true);
+    $query = $body['query'] ?? '';
+
+    if (str_contains($query, 'locations(')) {
+        return ['status' => 200, 'body' => json_encode(['data' => ['locations' => ['edges' => [['node' => ['id' => 'gid://shopify/Location/5', 'name' => 'Shop', 'isActive' => true]]]]]])];
+    }
+    if (str_contains($query, 'productVariants(')) {
+        $edges = [];
+        foreach ($itemsFor as $sku => $id) {
+            $edges[] = ['node' => ['sku' => $sku, 'inventoryItem' => ['id' => $id]]];
+        }
+        return ['status' => 200, 'body' => json_encode(['data' => ['productVariants' => ['edges' => $edges]]])];
+    }
+    if (str_contains($query, 'inventoryAdjustQuantities')) {
+        $sent[] = ['query' => $query, 'input' => $body['variables']['input']];
+        return ['status' => 200, 'body' => json_encode(['data' => ['inventoryAdjustQuantities' => ['inventoryAdjustmentGroup' => ['id' => 'g'], 'userErrors' => []]]])];
+    }
+    return ['status' => 200, 'body' => json_encode(['data' => []])];
+};
+
+$result = StockPush::flush($db);
+$changes = $sent[0]['input']['changes'] ?? [];
+$byItem = array_column($changes, 'delta', 'inventoryItemId');
+check('flush sends one adjustment with both variants', count($sent) === 1 && count($changes) === 2, json_encode($result));
+check('flush sends the DELTAS (+20 and +10), not totals', ($byItem['gid://shopify/InventoryItem/11'] ?? null) === 20 && ($byItem['gid://shopify/InventoryItem/22'] ?? null) === 10);
+check('flush uses the only location, "available" quantity and an idempotency key', $changes[0]['locationId'] === 'gid://shopify/Location/5' && $sent[0]['input']['name'] === 'available' && preg_match('/@idempotent\(key: "[a-f0-9]{32}"\)/', $sent[0]['query']) === 1);
+check('queue is marked as sent', (int) scalar('SELECT COUNT(*) FROM stock_push WHERE pushed_at IS NULL') === 0 && $result['sent'] === 2);
+$again = StockPush::flush($db);
+check('second flush sends nothing', count($sent) === 1 && $again['sent'] === 0);
+
+// several changes to one variant are netted into one
+$sent = [];
+$db->beginTransaction();
+InventoryService::adjust($db, (int) $pv['id'], 6, 'manual');
+InventoryService::adjust($db, (int) $pv['id'], -2, 'manual');
+$db->commit();
+StockPush::flush($db);
+check('two edits to one variant become one net change (+4)', ($sent[0]['input']['changes'][0]['delta'] ?? null) === 4 && count($sent[0]['input']['changes']) === 1);
+
+// +5 then -5 sends nothing
+$sent = [];
+$db->beginTransaction();
+InventoryService::adjust($db, (int) $pv['id'], 5, 'manual');
+InventoryService::adjust($db, (int) $pv['id'], -5, 'manual');
+$db->commit();
+StockPush::flush($db);
+check('changes that cancel out send nothing', $sent === [] && (int) scalar('SELECT COUNT(*) FROM stock_push WHERE pushed_at IS NULL') === 0);
+
+// SKU missing in Shopify -> stays queued with a readable error
+$itemsFor = [];
+$db->beginTransaction();
+InventoryService::adjust($db, (int) $pv['id'], 3, 'manual');
+$db->commit();
+$fail = StockPush::flush($db);
+$err  = (string) scalar('SELECT last_error FROM stock_push WHERE pushed_at IS NULL ORDER BY id DESC LIMIT 1');
+check('missing SKU gives a clear error and stays queued', $fail['failed'] === 1 && str_contains($err, 'was not found in Shopify') && StockPush::status($db)['pending'] === 1);
+
+// fixed in Shopify -> Retry works
+$itemsFor = [$pv['sku'] => 'gid://shopify/InventoryItem/11'];
+$sent = [];
+$retry = StockPush::flush($db, true);
+check('retry sends the waiting change', $retry['sent'] === 1 && $sent[0]['input']['changes'][0]['delta'] === 3 && StockPush::status($db)['pending'] === 0);
+
+// Shopify refuses -> error kept
+HttpClient::$fake = function (array $request) use ($itemsFor) {
+    $query = json_decode($request['body'], true)['query'] ?? '';
+    if (str_contains($query, 'locations(')) {
+        return ['status' => 200, 'body' => json_encode(['data' => ['locations' => ['edges' => [['node' => ['id' => 'gid://shopify/Location/5', 'name' => 'Shop', 'isActive' => true]]]]]])];
+    }
+    if (str_contains($query, 'productVariants(')) {
+        return ['status' => 200, 'body' => json_encode(['data' => ['productVariants' => ['edges' => [['node' => ['sku' => array_key_first($itemsFor), 'inventoryItem' => ['id' => 'gid://shopify/InventoryItem/11']]]]]]])];
+    }
+    return ['status' => 200, 'body' => json_encode(['data' => ['inventoryAdjustQuantities' => ['userErrors' => [['field' => ['x'], 'message' => 'Quantity could not be set']]]]])];
+};
+$db->beginTransaction();
+InventoryService::adjust($db, (int) $pv['id'], 2, 'manual');
+$db->commit();
+$refused = StockPush::flush($db);
+check('a refusal from Shopify is kept as the error', $refused['failed'] === 1 && str_contains((string) scalar('SELECT last_error FROM stock_push WHERE pushed_at IS NULL LIMIT 1'), 'Quantity could not be set'));
+$db->exec('DELETE FROM stock_push');
+
+// orders: manual-source orders push, Shopify-source orders do not
+$db->exec("INSERT INTO customers (name, phone) VALUES ('Push T', '9000000001')");
+$cid = (int) $db->lastInsertId();
+foreach (['manual', 'shopify'] as $src) {
+    $db->prepare("INSERT INTO orders (order_number, customer_id, source, status, shipping_name, shipping_phone, shipping_address, shipping_city, shipping_state, shipping_pincode) VALUES (?, ?, ?, 'pending', 'T', '9000000001', 'A', 'C', 'S', '141001')")->execute(['PUSH-' . $src, $cid, $src]);
+    $oid = (int) $db->lastInsertId();
+    $db->beginTransaction();
+    InventoryService::log($db, (int) $pv['id'], -1, 'order', ['order_id' => $oid]);
+    $db->commit();
+    check("$src order: " . ($src === 'manual' ? 'stock change is queued' : 'stock change is NOT queued'), (int) scalar('SELECT COUNT(*) FROM stock_push') === 1);
+}
+
+// switching it off
+$cfg = $pushCfg + ['token' => 'shpat_abc', 'token_expires_at' => time() + 5000];
+$cfg['push_stock'] = 'off';
+Integrations::saveConfig($pushId, $cfg);
+StockPush::reset();
+$db->exec('DELETE FROM stock_push');
+$db->beginTransaction();
+InventoryService::adjust($db, (int) $pv['id'], 1, 'manual');
+$db->commit();
+check('"No" in Settings stops pushing', StockPush::enabled() === false && (int) scalar('SELECT COUNT(*) FROM stock_push') === 0);
+
+// several locations -> asks the admin to choose
+$cfg['push_stock'] = 'on';
+Integrations::saveConfig($pushId, $cfg);
+HttpClient::$fake = fn ($r) => ['status' => 200, 'body' => json_encode(['data' => ['locations' => ['edges' => [['node' => ['id' => 'gid://shopify/Location/1', 'name' => 'A', 'isActive' => true]], ['node' => ['id' => 'gid://shopify/Location/2', 'name' => 'B', 'isActive' => true]]]]]])];
+try {
+    (new ShopifyClient($pushId, $cfg))->locationId();
+    check('several locations need a choice', false);
+} catch (RuntimeException $e) {
+    check('several locations need a choice', str_contains($e->getMessage(), 'several locations'));
+}
+check('a typed location number becomes a Shopify id', (new ShopifyClient($pushId, array_merge($cfg, ['location_id' => '77'])))->locationId() === 'gid://shopify/Location/77');
+HttpClient::$fake = null;
+$db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
+$db->exec('DELETE FROM stock_push');
+StockPush::reset();
 
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

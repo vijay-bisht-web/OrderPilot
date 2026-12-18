@@ -394,4 +394,93 @@ GQL;
 
         return [true, 'Fulfilled in Shopify.'];
     }
+
+    // ---- Stock push (OrderPilot -> Shopify) -----------------------------------------------------------
+
+    /** The Shopify location that holds the stock: the one saved in Settings, or the shop's only active location. */
+    public function locationId(): string
+    {
+        $saved = trim($this->config('location_id'));
+
+        if ($saved !== '') {
+            return str_starts_with($saved, 'gid://') ? $saved : 'gid://shopify/Location/' . preg_replace('/\D/', '', $saved);
+        }
+
+        $data = $this->graphql('query { locations(first: 10) { edges { node { id name isActive } } } }');
+        $active = [];
+
+        foreach ($data['locations']['edges'] ?? [] as $edge) {
+            if (!empty($edge['node']['isActive'])) {
+                $active[] = $edge['node'];
+            }
+        }
+
+        if (count($active) === 1) {
+            return $active[0]['id'];
+        }
+
+        if (!$active) {
+            throw new RuntimeException('Shopify returned no stock location. Add the read_locations scope, or enter the location ID in Settings.');
+        }
+
+        throw new RuntimeException('Your store has several locations (' . implode(', ', array_column($active, 'name')) . '). Enter the one to update in Settings > Shopify > Stock location ID.');
+    }
+
+    /**
+     * Looks up Shopify's inventory item for each SKU.
+     * @param string[] $skus
+     * @return array<string, string|false> lower-case SKU => inventory item id, or false when the SKU exists more than once
+     */
+    public function inventoryItemIdsBySku(array $skus): array
+    {
+        $found = [];
+        $skus  = array_values(array_unique(array_map('strval', $skus)));
+
+        foreach (array_chunk($skus, 40) as $chunk) {
+            $terms = array_map(static fn ($sku) => "sku:'" . str_replace(["'", '\\'], '', $sku) . "'", $chunk);
+            $wanted = array_map('strtolower', $chunk);
+            $data  = $this->graphql(
+                'query ($q: String!) { productVariants(first: 100, query: $q) { edges { node { sku inventoryItem { id } } } } }',
+                ['q' => implode(' OR ', $terms)]
+            );
+
+            foreach ($data['productVariants']['edges'] ?? [] as $edge) {
+                $key = strtolower((string) ($edge['node']['sku'] ?? ''));
+                $id  = $edge['node']['inventoryItem']['id'] ?? null;
+
+                if ($id === null || !in_array($key, $wanted, true)) {
+                    continue;
+                }
+
+                $found[$key] = array_key_exists($key, $found) ? false : $id;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Adds (or removes, when negative) stock. Sent as a change, not a total, so sales made in Shopify meanwhile stay counted.
+     * The idempotency key makes a repeated request (for example after a timeout) count only once.
+     * @param array<int, array{inventoryItemId: string, locationId: string, delta: int}> $changes
+     */
+    public function adjustInventory(array $changes, string $idempotencyKey): void
+    {
+        $key  = preg_replace('/[^a-f0-9]/', '', strtolower($idempotencyKey));
+        $data = $this->graphql(
+            'mutation ($input: InventoryAdjustQuantitiesInput!) {
+               inventoryAdjustQuantities(input: $input) @idempotent(key: "' . $key . '") {
+                 inventoryAdjustmentGroup { id }
+                 userErrors { field message }
+               }
+             }',
+            ['input' => ['name' => 'available', 'reason' => 'correction', 'changes' => $changes]]
+        );
+
+        $errors = $data['inventoryAdjustQuantities']['userErrors'] ?? [];
+
+        if ($errors) {
+            throw new RuntimeException('Shopify: ' . implode('; ', array_column($errors, 'message')));
+        }
+    }
 }

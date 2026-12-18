@@ -46,6 +46,13 @@ if (in_array($task, ['sync', 'all'], true)) {
     }
 }
 
+if (in_array($task, ['sync', 'all'], true)) {
+    $push = StockPush::flush($db);
+    if ($push['sent'] || $push['failed']) {
+        echo date('H:i:s') . " stock to Shopify: {$push['message']}\n";
+    }
+}
+
 // Keep the logs from growing forever
 $db->exec("DELETE FROM api_logs WHERE created_at < (NOW() - INTERVAL 30 DAY)");
 $db->exec("DELETE FROM webhook_events WHERE received_at < (NOW() - INTERVAL 14 DAY)");
