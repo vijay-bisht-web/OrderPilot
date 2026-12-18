@@ -6,7 +6,7 @@
  *
  * Order fields used here were checked against Shopify's Admin GraphQL schema.
  * Needed app scopes: read_orders (and read_all_orders for orders older than 60 days),
- * read_products, read_merchant_managed_fulfillment_orders, write_merchant_managed_fulfillment_orders.
+ * read_products, read_inventory (to copy stock), read_merchant_managed_fulfillment_orders, write_merchant_managed_fulfillment_orders.
  * Customer name, phone and address also need "Protected customer data" access approved in the Dev Dashboard.
  */
 class ShopifyClient
@@ -192,6 +192,89 @@ GQL;
 
             $after = $block['pageInfo']['endCursor'] ?? null;
         } while (!empty($block['pageInfo']['hasNextPage']) && $after);
+    }
+
+    private const PRODUCT_QUERY = <<<'GQL'
+query ($after: String) {
+  products(first: 10, after: $after, sortKey: TITLE) {
+    pageInfo { hasNextPage endCursor }
+    edges { node {
+      title handle description status
+      seo { title description }
+      variants(first: 50) {
+        pageInfo { hasNextPage }
+        edges { node { sku title price inventoryQuantity selectedOptions { name value } } }
+      }
+    } }
+  }
+}
+GQL;
+
+    /**
+     * Every product in the store with its variants, already converted to OrderPilot's shape. Read only.
+     * Needs the read_products and read_inventory scopes.
+     *
+     * @return Generator<array>
+     */
+    public function fetchProducts(): Generator
+    {
+        $after = null;
+
+        do {
+            $data  = $this->graphql(self::PRODUCT_QUERY, ['after' => $after]);
+            $block = $data['products'] ?? ['edges' => [], 'pageInfo' => ['hasNextPage' => false]];
+
+            foreach ($block['edges'] as $edge) {
+                yield self::normaliseProduct($edge['node']);
+            }
+
+            $after = $block['pageInfo']['endCursor'] ?? null;
+        } while (!empty($block['pageInfo']['hasNextPage']) && $after);
+    }
+
+    public static function normaliseProduct(array $node): array
+    {
+        $variants = [];
+
+        foreach ($node['variants']['edges'] ?? [] as $edge) {
+            $v      = $edge['node'];
+            $size   = [];
+            $colour = '';
+
+            foreach ($v['selectedOptions'] ?? [] as $option) {
+                $value = trim((string) ($option['value'] ?? ''));
+
+                if ($value === '' || $value === 'Default Title') {
+                    continue;
+                }
+
+                if (preg_match('/colou?r/i', (string) $option['name'])) {
+                    $colour = $value;
+                } else {
+                    $size[] = $value;
+                }
+            }
+
+            $variants[] = [
+                'sku'    => trim((string) ($v['sku'] ?? '')),
+                'size'   => mb_substr(implode(' / ', $size), 0, 50),
+                'colour' => mb_substr($colour, 0, 50),
+                'price'  => round((float) ($v['price'] ?? 0), 2),
+                'stock'  => max(0, (int) ($v['inventoryQuantity'] ?? 0)),
+            ];
+        }
+
+        return [
+            'name'             => mb_substr(trim((string) $node['title']), 0, 200),
+            'handle'           => mb_substr((string) ($node['handle'] ?? ''), 0, 200),
+            'description'      => (string) ($node['description'] ?? ''),
+            'meta_title'       => mb_substr(trim((string) ($node['seo']['title'] ?? '')), 0, 255),
+            'meta_description' => mb_substr(trim((string) ($node['seo']['description'] ?? '')), 0, 500),
+            'active'           => ($node['status'] ?? 'ACTIVE') === 'ACTIVE',
+            'archived'         => ($node['status'] ?? '') === 'ARCHIVED',
+            'truncated'        => !empty($node['variants']['pageInfo']['hasNextPage']),
+            'variants'         => $variants,
+        ];
     }
 
     public static function normalise(array $node, string $codGateways): array

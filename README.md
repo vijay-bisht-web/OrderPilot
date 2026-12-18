@@ -213,3 +213,7 @@ OrderPilot uses **Teal Ocean** (`#062C30`, `#0B6B6E`, `#0FA3A8`, `#2ED4C7`, `#82
 ## Orders shipped by Delhivery's own Shopify app
 
 If Shopify already sends your orders to Delhivery (New, then Ready to ship), OrderPilot does not need to create those shipments. When the Shopify sync sees a fulfilment whose tracking company or link is Delhivery, `ShipmentService::adopt()` records that AWB: the order becomes **packed** (ready to ship), appears on **Shipments**, and the normal tracking refresh moves it to shipped, delivered, failed delivery or RTO. The AWB is never sent back to Shopify. Orders with no AWB yet stay **pending** (Delhivery's "New"). Needs the Shopify connection (Settings) and the Delhivery token (for tracking).
+
+## Copying your Shopify products into Inventory
+
+Inventory has an **Import from Shopify** button (visible when Shopify is connected). It reads your products and copies each variant's SKU, size, colour, price, stock, handle and SEO title/description (`ProductImporter`). Rules: a SKU already in OrderPilot is never duplicated and keeps its price and GST %; new SKUs start at GST 0 % (set it afterwards); stock is copied for new SKUs, and for existing SKUs only if **Update stock** is ticked; SEO text only fills blanks; archived products and variants without a SKU are skipped. Every stock change is written to the stock history. The Shopify app needs the `read_products` and `read_inventory` scopes.

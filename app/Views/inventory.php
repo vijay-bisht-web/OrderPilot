@@ -20,6 +20,15 @@ $exportQs = queryWith(['page' => null]);
             <input type="file" name="file" accept=".csv" class="d-none" data-autosubmit>
             <button type="button" class="btn btn-outline-primary btn-sm" data-pick-file>Import CSV</button>
         </form>
+        <?php if (Integrations::active('shopify')): ?>
+            <form method="post" action="/inventory/shopify-import" class="m-0" data-confirm="Copy products and stock from Shopify? Existing SKUs keep their price; stock is only changed if the box is ticked.">
+                <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                <label class="form-check form-check-inline m-0 small text-muted" title="Also set the stock of SKUs you already have to Shopify's number">
+                    <input type="checkbox" class="form-check-input" name="update_stock" value="1"> Update stock
+                </label>
+                <button class="btn btn-outline-primary btn-sm">Import from Shopify</button>
+            </form>
+        <?php endif; ?>
         <a href="/import/template?type=inventory" class="btn btn-outline-secondary btn-sm">Template</a>
         <a href="/inventory/export<?= e($exportQs) ?>" class="btn btn-outline-success btn-sm">Export CSV</a>
         <a href="/products" class="btn btn-primary btn-sm"><?= icon('package', 16) ?> Products</a>

@@ -49,6 +49,32 @@ class InventoryController
 
     // ---- Changes ---------------------------------------------------------------------------------
 
+    /** Copies products, SKUs, prices, stock and SEO text from the connected Shopify store. Read only on the store side. */
+    public function shopifyImport(): void
+    {
+        $shop = Integrations::active('shopify');
+
+        if (!$shop) {
+            flash('danger', 'Shopify is not connected. Add it under Settings first.');
+            redirect('/inventory');
+        }
+
+        @set_time_limit(180);
+
+        try {
+            $client = new ShopifyClient($shop['id'], $shop['config']);
+            $result = ProductImporter::fromStore(getConnection(), $client->fetchProducts(), !empty($_POST['update_stock']));
+            logActivity('shopify_products_import', 'integration', $shop['id'], $result['message']);
+            flash('success', 'Shopify products: ' . $result['message']);
+        } catch (Throwable $exception) {
+            $hint = str_contains($exception->getMessage(), 'ACCESS_DENIED') || stripos($exception->getMessage(), 'scope') !== false
+                ? ' Add the read_products and read_inventory scopes to the Shopify app, release a new version and update the app on the store.' : '';
+            flash('danger', 'Could not copy from Shopify: ' . $exception->getMessage() . $hint);
+        }
+
+        redirect('/inventory');
+    }
+
     /** Saves the +/- edits from the grid. Each change carries the number the admin saw ("from"), so a row that changed meanwhile is skipped, not overwritten. */
     public function save(): void
     {

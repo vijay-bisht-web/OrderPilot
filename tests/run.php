@@ -314,6 +314,30 @@ $clash = array_merge($shopifyNode, ['legacyResourceId' => '703', 'name' => '#170
 check('an AWB already held is never attached twice', OrderImporter::import($db, $integration, 'shopify', ShopifyClient::normalise($clash, 'cod')) === 'created' && (int) scalar("SELECT COUNT(*) FROM shipments WHERE awb_number = '1234567890123'") === 1);
 ShipmentService::$adoptedIds = [];
 
+// ---------------------------------------------------------------- Product import from Shopify
+
+$pNode = ['title' => 'Cotton Romper', 'handle' => 'cotton-romper', 'description' => 'Soft romper', 'status' => 'ACTIVE',
+    'seo' => ['title' => 'Cotton Romper for babies', 'description' => 'Soft cotton romper.'],
+    'variants' => ['pageInfo' => ['hasNextPage' => false], 'edges' => [
+        ['node' => ['sku' => 'CR-0-3', 'title' => '0-3m / Blue', 'price' => '799.00', 'inventoryQuantity' => 12, 'selectedOptions' => [['name' => 'Size', 'value' => '0-3m'], ['name' => 'Colour', 'value' => 'Blue']]]],
+        ['node' => ['sku' => 'CR-3-6', 'title' => '3-6m / Blue', 'price' => '849.00', 'inventoryQuantity' => -2, 'selectedOptions' => [['name' => 'Size', 'value' => '3-6m'], ['name' => 'Color', 'value' => 'Blue']]]],
+        ['node' => ['sku' => '', 'title' => 'No sku', 'price' => '1', 'inventoryQuantity' => 1, 'selectedOptions' => []]],
+    ]]];
+$np = ShopifyClient::normaliseProduct($pNode);
+check('product normalised: size, colour, stock floor', $np['variants'][0]['size'] === '0-3m' && $np['variants'][0]['colour'] === 'Blue' && $np['variants'][1]['colour'] === 'Blue' && $np['variants'][1]['stock'] === 0 && $np['meta_title'] === 'Cotton Romper for babies');
+$run = ProductImporter::fromStore($db, [$np, array_merge($np, ['name' => 'Old thing', 'archived' => true, 'variants' => [['sku' => 'OLD-1', 'size' => '', 'colour' => '', 'price' => 1.0, 'stock' => 1]]])], false);
+check('import creates variants and one product', $run['created'] === 2 && $run['products'] === 1 && $run['skipped'] === 1, json_encode($run));
+check('imported price, stock, SEO saved', (float) scalar("SELECT price FROM product_variants WHERE sku = 'CR-0-3'") === 799.0 && (int) scalar("SELECT stock FROM product_variants WHERE sku = 'CR-0-3'") === 12 && scalar("SELECT meta_title FROM products WHERE handle = 'cotton-romper'") === 'Cotton Romper for babies');
+check('archived products are not imported', (int) scalar("SELECT COUNT(*) FROM product_variants WHERE sku = 'OLD-1'") === 0);
+check('stock history written', (int) scalar("SELECT COUNT(*) FROM stock_movements m JOIN product_variants v ON v.id = m.variant_id WHERE v.sku = 'CR-0-3' AND m.reason = 'import'") === 1);
+
+$db->exec("UPDATE product_variants SET price = 700, stock = 3 WHERE sku = 'CR-0-3'");
+$db->exec("UPDATE products SET meta_description = 'Mine' WHERE handle = 'cotton-romper'");
+$again = ProductImporter::fromStore($db, [$np], false);
+check('second import adds nothing and keeps price, stock and own text', $again['created'] === 0 && (float) scalar("SELECT price FROM product_variants WHERE sku = 'CR-0-3'") === 700.0 && (int) scalar("SELECT stock FROM product_variants WHERE sku = 'CR-0-3'") === 3 && scalar("SELECT meta_description FROM products WHERE handle = 'cotton-romper'") === 'Mine' && (int) scalar("SELECT COUNT(*) FROM product_variants WHERE sku IN ('CR-0-3','CR-3-6')") === 2);
+$upd = ProductImporter::fromStore($db, [$np], true);
+check('update-stock option sets stock to the store number, price untouched', $upd['updated'] === 1 && (int) scalar("SELECT stock FROM product_variants WHERE sku = 'CR-0-3'") === 12 && (float) scalar("SELECT price FROM product_variants WHERE sku = 'CR-0-3'") === 700.0);
+
 // ---------------------------------------------------------------- SyncService with fake WooCommerce + Shopify
 
 $config = ['site_url' => 'https://shop.test', 'consumer_key' => 'ck', 'consumer_secret' => 'cs', 'sync_days_back' => '30', 'import_statuses' => 'processing'];
