@@ -22,6 +22,55 @@ class ShipmentService
         return $active ? new DelhiveryClient($active['id'], $active['config']) : null;
     }
 
+    /** Ids of shipments found in a store during this run, so the sync can check their tracking straight away. */
+    public static array $adoptedIds = [];
+
+    /**
+     * An order the store already shipped with Delhivery (their Shopify app writes the AWB onto the order):
+     * records that AWB here so it shows on Shipments and gets tracked like one we created.
+     * Does nothing for other couriers, an AWB we already hold, or an order that has an active shipment.
+     *
+     * @param array<int, array{company: string, number: string, url: string}> $tracking
+     */
+    public static function adopt(PDO $db, int $orderId, array $tracking): int
+    {
+        $added = 0;
+
+        foreach ($tracking as $info) {
+            $isDelhivery = stripos($info['company'], 'delhivery') !== false || stripos($info['url'], 'delhivery') !== false;
+            $awb         = preg_replace('/\s+/', '', $info['number']);
+
+            if (!$isDelhivery || !preg_match('/^[A-Za-z0-9-]{6,40}$/', $awb)) {
+                continue;
+            }
+
+            $known = $db->prepare('SELECT COUNT(*) FROM shipments WHERE awb_number = ?');
+            $known->execute([$awb]);
+
+            if ((int) $known->fetchColumn() > 0 || OrderService::hasActiveShipment($db, $orderId)) {
+                continue;
+            }
+
+            $active = Integrations::active('delhivery');
+            $db->prepare("INSERT INTO shipments (order_id, integration_id, courier, awb_number, status) VALUES (?, ?, 'delhivery', ?, 'Manifested')")
+               ->execute([$orderId, $active['id'] ?? null, $awb]);
+            self::$adoptedIds[] = (int) $db->lastInsertId();
+            $added++;
+
+            $status = $db->prepare('SELECT status FROM orders WHERE id = ?');
+            $status->execute([$orderId]);
+
+            if (in_array($status->fetchColumn(), ['pending', 'confirmed'], true)) {
+                OrderService::changeStatus($db, $orderId, 'packed', ['note' => 'Delhivery AWB ' . $awb . ' found in the store (ready to ship)']);
+            }
+
+            // The store already has this tracking number, so never send it back
+            $db->prepare('UPDATE orders SET fulfilment_synced_at = COALESCE(fulfilment_synced_at, NOW()) WHERE id = ?')->execute([$orderId]);
+        }
+
+        return $added;
+    }
+
     /** @return array{0: bool, 1: string} ok and a message for the screen */
     public static function create(PDO $db, int $orderId): array
     {

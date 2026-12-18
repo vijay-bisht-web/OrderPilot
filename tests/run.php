@@ -283,6 +283,37 @@ $db->exec("INSERT INTO integrations (provider, label, config_encrypted) VALUES (
 $other = (int) $db->lastInsertId();
 check('same store id in another connection imports', OrderImporter::import($db, $other, 'shopify', $shop) === 'created');
 
+// ---------------------------------------------------------------- Delhivery AWB already on the Shopify order
+
+$delhiveryNode = array_merge($shopifyNode, ['legacyResourceId' => '700', 'name' => '#1700', 'fulfillments' => [['trackingInfo' => [['company' => 'Delhivery', 'number' => '1234567890123', 'url' => 'https://www.delhivery.com/track/package/1234567890123']]]]]);
+$withAwb = ShopifyClient::normalise($delhiveryNode, 'cod');
+check('shopify tracking numbers read', count($withAwb['tracking']) === 1 && $withAwb['tracking'][0]['number'] === '1234567890123' && $shop['tracking'] === []);
+
+ShipmentService::$adoptedIds = [];
+check('order shipped by Delhivery app imports', OrderImporter::import($db, $integration, 'shopify', $withAwb) === 'created');
+$adoptedOrder = (int) scalar("SELECT id FROM orders WHERE external_order_id = ?", [$integration . ':700']);
+check('its AWB becomes a shipment', (int) scalar('SELECT COUNT(*) FROM shipments WHERE order_id = ? AND awb_number = ?', [$adoptedOrder, '1234567890123']) === 1 && count(ShipmentService::$adoptedIds) === 1);
+check('order is ready to ship (packed)', scalar('SELECT status FROM orders WHERE id = ?', [$adoptedOrder]) === 'packed');
+check('AWB is not sent back to the store', scalar('SELECT fulfilment_synced_at FROM orders WHERE id = ?', [$adoptedOrder]) !== null);
+OrderImporter::import($db, $integration, 'shopify', $withAwb);
+check('re-sync does not duplicate the shipment', (int) scalar('SELECT COUNT(*) FROM shipments WHERE order_id = ?', [$adoptedOrder]) === 1);
+
+$laterNode = array_merge($shopifyNode, ['legacyResourceId' => '701', 'name' => '#1701']);
+OrderImporter::import($db, $integration, 'shopify', ShopifyClient::normalise($laterNode, 'cod'));
+$laterOrder = (int) scalar("SELECT id FROM orders WHERE external_order_id = ?", [$integration . ':701']);
+check('new order has no shipment yet (Delhivery "New")', (int) scalar('SELECT COUNT(*) FROM shipments WHERE order_id = ?', [$laterOrder]) === 0 && scalar('SELECT status FROM orders WHERE id = ?', [$laterOrder]) === 'pending');
+$laterNode['fulfillments'] = [['trackingInfo' => [['company' => 'Delhivery', 'number' => '9876543210987', 'url' => '']]]];
+OrderImporter::import($db, $integration, 'shopify', ShopifyClient::normalise($laterNode, 'cod'));
+check('AWB added later is picked up on the next sync', (int) scalar('SELECT COUNT(*) FROM shipments WHERE order_id = ?', [$laterOrder]) === 1 && scalar('SELECT status FROM orders WHERE id = ?', [$laterOrder]) === 'packed');
+
+$otherNode = array_merge($shopifyNode, ['legacyResourceId' => '702', 'name' => '#1702', 'fulfillments' => [['trackingInfo' => [['company' => 'Blue Dart', 'number' => '5550001112', 'url' => '']]]]]);
+OrderImporter::import($db, $integration, 'shopify', ShopifyClient::normalise($otherNode, 'cod'));
+check('other couriers are ignored', (int) scalar("SELECT COUNT(*) FROM shipments s JOIN orders o ON o.id = s.order_id WHERE o.external_order_id = ?", [$integration . ':702']) === 0);
+
+$clash = array_merge($shopifyNode, ['legacyResourceId' => '703', 'name' => '#1703', 'fulfillments' => [['trackingInfo' => [['company' => 'Delhivery', 'number' => '1234567890123', 'url' => '']]]]]);
+check('an AWB already held is never attached twice', OrderImporter::import($db, $integration, 'shopify', ShopifyClient::normalise($clash, 'cod')) === 'created' && (int) scalar("SELECT COUNT(*) FROM shipments WHERE awb_number = '1234567890123'") === 1);
+ShipmentService::$adoptedIds = [];
+
 // ---------------------------------------------------------------- SyncService with fake WooCommerce + Shopify
 
 $config = ['site_url' => 'https://shop.test', 'consumer_key' => 'ck', 'consumer_secret' => 'cs', 'sync_days_back' => '30', 'import_statuses' => 'processing'];

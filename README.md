@@ -209,3 +209,7 @@ OrderPilot uses **Teal Ocean** (`#062C30`, `#0B6B6E`, `#0FA3A8`, `#2ED4C7`, `#82
 - `public/assets/js/auth.js` sends the login (and two-step code) form with `fetch`, so a wrong password shows a sliding popup instead of reloading the page, and what was typed stays in the boxes. The server answers JSON only when the request carries `X-Requested-With: fetch` and `Accept: application/json` (see `wantsJson()` in `app/Core/helpers.php` and `AuthController`). Without JavaScript the form still posts normally and shows the error as text.
 - `public/assets/js/aquarium.js` draws the fish tank on a canvas (no images). It pauses in a hidden tab, shows one still frame when the device asks for reduced motion, and follows the light/dark theme.
 - `public/assets/css/auth.css` holds the floating glass card, the popup and the phone layout.
+
+## Orders shipped by Delhivery's own Shopify app
+
+If Shopify already sends your orders to Delhivery (New, then Ready to ship), OrderPilot does not need to create those shipments. When the Shopify sync sees a fulfilment whose tracking company or link is Delhivery, `ShipmentService::adopt()` records that AWB: the order becomes **packed** (ready to ship), appears on **Shipments**, and the normal tracking refresh moves it to shipped, delivered, failed delivery or RTO. The AWB is never sent back to Shopify. Orders with no AWB yet stay **pending** (Delhivery's "New"). Needs the Shopify connection (Settings) and the Delhivery token (for tracking).

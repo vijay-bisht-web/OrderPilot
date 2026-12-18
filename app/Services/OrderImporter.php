@@ -23,6 +23,7 @@ class OrderImporter
         try {
             if ($existing) {
                 $result = self::updateExisting($db, $existing, $o);
+                self::adoptTracking($db, (int) $existing['id'], $o);
                 $db->commit();
 
                 return $result;
@@ -39,6 +40,7 @@ class OrderImporter
             }
 
             $orderId = self::create($db, $integrationId, $source, $externalId, $o);
+            self::adoptTracking($db, $orderId, $o);
             $db->commit();
 
             return 'created';
@@ -48,6 +50,14 @@ class OrderImporter
             }
 
             return 'failed:' . $o['reference'] . ' ' . $exception->getMessage();
+        }
+    }
+
+    /** Picks up a Delhivery AWB the store already holds (see ShipmentService::adopt). */
+    private static function adoptTracking(PDO $db, int $orderId, array $o): void
+    {
+        if (!empty($o['tracking']) && !$o['cancelled']) {
+            ShipmentService::adopt($db, $orderId, $o['tracking']);
         }
     }
 

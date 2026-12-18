@@ -24,7 +24,7 @@ class SyncService
         $db->prepare('INSERT INTO sync_runs (integration_id, started_at) VALUES (?, ?)')->execute([$integrationId, $started]);
         $runId = (int) $db->lastInsertId();
 
-        $counts = ['fetched' => 0, 'created' => 0, 'skipped' => 0, 'failed' => 0, 'message' => ''];
+        $counts = ['fetched' => 0, 'created' => 0, 'skipped' => 0, 'failed' => 0, 'adopted' => 0, 'message' => ''];
         $errors = [];
 
         try {
@@ -50,6 +50,19 @@ class SyncService
                 }
             }
 
+            // Orders the store shipped with Delhivery: check where each parcel is right away
+            $adopted = ShipmentService::$adoptedIds;
+            ShipmentService::$adoptedIds = [];
+
+            if ($adopted && ShipmentService::client()) {
+                try {
+                    ShipmentService::refresh($db, $adopted);
+                } catch (Throwable $exception) {
+                    $errors[] = 'Tracking check: ' . $exception->getMessage();
+                }
+            }
+            $counts['adopted'] = count($adopted);
+
             $pushed = self::pushFulfilments($db, $integrationId, $row['provider'], $client);
             $errors = array_merge($errors, $pushed['errors']);
 
@@ -57,7 +70,7 @@ class SyncService
                 $db->prepare('UPDATE integrations SET last_synced_at = ? WHERE id = ?')->execute([$started, $integrationId]);
             }
 
-            $counts['message'] = sprintf('%d fetched, %d new, %d failed, %d tracking update(s) sent.', $counts['fetched'], $counts['created'], $counts['failed'], $pushed['sent']);
+            $counts['message'] = sprintf('%d fetched, %d new, %d failed, %d tracking update(s) sent, %d Delhivery shipment(s) found.', $counts['fetched'], $counts['created'], $counts['failed'], $pushed['sent'], $counts['adopted']);
         } catch (Throwable $exception) {
             $counts['failed']++;
             $errors[]          = $exception->getMessage();

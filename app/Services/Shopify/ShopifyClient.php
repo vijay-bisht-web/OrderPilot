@@ -161,6 +161,7 @@ query ($after: String, $search: String) {
       shippingAddress { name phone address1 address2 city province provinceCode zip }
       billingAddress { name phone address1 address2 city province provinceCode zip }
       customer { firstName lastName email phone }
+      fulfillments(first: 10) { trackingInfo(first: 5) { company number url } }
       lineItems(first: 50) { edges { node {
         title variantTitle sku quantity
         originalUnitPriceSet { shopMoney { amount } }
@@ -226,6 +227,18 @@ GQL;
             }
         }
 
+        // Tracking numbers the store already holds, for example the AWB that Delhivery's own Shopify app writes when it ships an order
+        $tracking = [];
+        foreach ($node['fulfillments'] ?? [] as $fulfilment) {
+            foreach ($fulfilment['trackingInfo'] ?? [] as $info) {
+                $number = trim((string) ($info['number'] ?? ''));
+
+                if ($number !== '') {
+                    $tracking[] = ['company' => (string) ($info['company'] ?? ''), 'number' => $number, 'url' => (string) ($info['url'] ?? '')];
+                }
+            }
+        }
+
         $state = trim((string) ($shipping['province'] ?? '')) ?: IndiaStates::name($shipping['provinceCode'] ?? '');
 
         return [
@@ -246,6 +259,7 @@ GQL;
                 'pincode' => preg_replace('/\s+/', '', (string) ($shipping['zip'] ?? '')),
             ],
             'items'          => $items,
+            'tracking'       => $tracking,
             'discount'       => max(0.0, round($gross - $subtotalAfterDiscount, 2)),
             'shipping_charge'=> $amount($node['totalShippingPriceSet'] ?? null),
             'tax'            => $amount($node['totalTaxSet'] ?? null),
