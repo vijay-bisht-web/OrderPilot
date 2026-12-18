@@ -203,3 +203,9 @@ Optional `.env` settings:
 ## Colour palette
 
 OrderPilot uses **Teal Ocean** (`#062C30`, `#0B6B6E`, `#0FA3A8`, `#2ED4C7`, `#82ECE4`, `#D9FAF6`) for the light theme and **Arctic Ice** (`#0B2A3D`, `#104E6F`, `#1E7EA0`, `#4DB6D6`, `#A9E4F7`, `#E6F8FF`) for the dark theme. The colours are defined once as tokens at the top of `public/assets/css/app.css` (light) and in the dark-theme block further down, so a new palette only needs those values, `motion.css` (glow and aurora) and the chart colours in `app/Views/dashboard.php` changed.
+
+## Sign-in page
+
+- `public/assets/js/auth.js` sends the login (and two-step code) form with `fetch`, so a wrong password shows a sliding popup instead of reloading the page, and what was typed stays in the boxes. The server answers JSON only when the request carries `X-Requested-With: fetch` and `Accept: application/json` (see `wantsJson()` in `app/Core/helpers.php` and `AuthController`). Without JavaScript the form still posts normally and shows the error as text.
+- `public/assets/js/aquarium.js` draws the fish tank on a canvas (no images). It pauses in a hidden tab, shows one still frame when the device asks for reduced motion, and follows the light/dark theme.
+- `public/assets/css/auth.css` holds the floating glass card, the popup and the phone layout.

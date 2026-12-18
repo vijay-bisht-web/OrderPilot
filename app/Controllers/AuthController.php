@@ -8,6 +8,13 @@ class AuthController
     public function showLogin(string $error = ''): void
     {
         $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
+
+        // The login page script asks for JSON so it can show a popup without reloading the page
+        if ($error !== '' && wantsJson()) {
+            $status = http_response_code();
+            jsonResponse(['ok' => false, 'error' => $error], $status >= 400 ? $status : 401);
+        }
+
         require __DIR__ . '/../Views/auth/login.php';
     }
 
@@ -72,8 +79,7 @@ class AuthController
             $_SESSION['pending_2fa']    = (int) $admin['id'];
             $_SESSION['pending_2fa_at'] = time();
             $_SESSION['csrf']           = bin2hex(random_bytes(32));
-            header('Location: /login/2fa');
-            exit;
+            $this->go('/login/2fa');
         }
 
         $this->completeLogin($admin);
@@ -82,6 +88,12 @@ class AuthController
     public function showTwoFactor(string $error = ''): void
     {
         $this->pendingAdmin();
+
+        if ($error !== '' && wantsJson()) {
+            $status = http_response_code();
+            jsonResponse(['ok' => false, 'error' => $error], $status >= 400 ? $status : 401);
+        }
+
         require __DIR__ . '/../Views/auth/two_factor.php';
     }
 
@@ -155,7 +167,17 @@ class AuthController
 
         logActivity('login');
 
-        header('Location: /');
+        $this->go('/');
+    }
+
+    /** Sends the browser on to the next page: a redirect for a normal form post, JSON for the login page script. */
+    private function go(string $path): never
+    {
+        if (wantsJson()) {
+            jsonResponse(['ok' => true, 'redirect' => $path]);
+        }
+
+        header('Location: ' . $path);
         exit;
     }
 
@@ -166,8 +188,7 @@ class AuthController
 
         if ($id === 0 || time() - (int) ($_SESSION['pending_2fa_at'] ?? 0) > 300) {
             unset($_SESSION['pending_2fa'], $_SESSION['pending_2fa_at']);
-            header('Location: /login');
-            exit;
+            $this->go('/login');
         }
 
         $statement = getConnection()->prepare('SELECT * FROM admins WHERE id = ? AND totp_enabled = 1');
@@ -175,8 +196,7 @@ class AuthController
         $admin = $statement->fetch();
 
         if (!$admin) {
-            header('Location: /login');
-            exit;
+            $this->go('/login');
         }
 
         $_SESSION['csrf'] ??= bin2hex(random_bytes(32));

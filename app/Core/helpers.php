@@ -25,8 +25,29 @@ function checkCsrf(): void
     $expected = (string) ($_SESSION['csrf'] ?? '');
 
     if ($expected === '' || !hash_equals($expected, (string) ($_POST['csrf'] ?? ''))) {
+        if (wantsJson()) {
+            jsonResponse(['ok' => false, 'error' => 'This page expired. Refresh it and try again.'], 403);
+        }
+
         errorPage(403, 'Form expired', 'Go back, refresh the page and try again.');
     }
+}
+
+/** True when our own page script (fetch) asked for JSON, as opposed to a normal browser form post. */
+function wantsJson(): bool
+{
+    return ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch'
+        && str_contains(strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
+}
+
+/** Sends a JSON answer and stops. */
+function jsonResponse(array $body, int $status = 200): never
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($body, JSON_UNESCAPED_SLASHES);
+    exit;
 }
 
 /** The visitor's address. Behind a trusted proxy (TRUST_PROXY=true) the proxy's header is used, otherwise it is never trusted. */
