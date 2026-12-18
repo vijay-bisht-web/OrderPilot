@@ -202,4 +202,4 @@ Optional `.env` settings:
 
 ## Colour palette
 
-OrderPilot uses the **Royal Sapphire** palette (`#091747`, `#0D2C8E`, `#1746A2`, `#3B82F6`, `#7DB2FF`, `#E6F0FF`). The colours are defined once as tokens at the top of `public/assets/css/app.css` (light) and in the dark-theme block further down, so a new palette only needs those values, `motion.css` (glow and aurora) and the chart colours in `app/Views/dashboard.php` changed.
+OrderPilot uses **Teal Ocean** (`#062C30`, `#0B6B6E`, `#0FA3A8`, `#2ED4C7`, `#82ECE4`, `#D9FAF6`) for the light theme and **Arctic Ice** (`#0B2A3D`, `#104E6F`, `#1E7EA0`, `#4DB6D6`, `#A9E4F7`, `#E6F8FF`) for the dark theme. The colours are defined once as tokens at the top of `public/assets/css/app.css` (light) and in the dark-theme block further down, so a new palette only needs those values, `motion.css` (glow and aurora) and the chart colours in `app/Views/dashboard.php` changed.

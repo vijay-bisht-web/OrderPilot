@@ -54,13 +54,13 @@ $cards = [
 <script src="<?= asset('vendor/chartjs/chart.umd.js') ?>"></script>
 <script nonce="<?= nonce() ?>">
 const data = <?= json_encode($charts, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
-const palette = ['#3B82F6', '#2ED4C7', '#f2a33a', '#e2605a', '#7a6ee0', '#7DB2FF', '#9aa8b6', '#2f8f5b'];
+const palette = ['#0FA3A8', '#4DB6D6', '#f2a33a', '#e2605a', '#7a6ee0', '#2ED4C7', '#9aa8b6', '#2f8f5b'];
 // Chart text, grid lines and the gap between doughnut slices follow the light/dark theme
 function themeColours() {
     const dark = document.documentElement.getAttribute('data-theme') === 'dark';
     return dark
-        ? { ink: '#a9b9e0', grid: 'rgba(255, 255, 255, 0.09)', edge: '#0f1d57' }
-        : { ink: '#4f5d86', grid: 'rgba(9, 23, 71, 0.07)', edge: '#ffffff' };
+        ? { ink: '#a5c6d6', grid: 'rgba(255, 255, 255, 0.09)', edge: '#0F3550' }
+        : { ink: '#46686a', grid: 'rgba(6, 44, 48, 0.07)', edge: '#ffffff' };
 }
 let colours = themeColours();
 const ink = colours.ink, grid = colours.grid;
@@ -72,7 +72,7 @@ Chart.defaults.animation = { duration: 700, easing: 'easeOutQuart' };
 Chart.defaults.plugins.legend.labels.usePointStyle = true;
 Chart.defaults.plugins.legend.labels.boxWidth = 8;
 Chart.defaults.plugins.legend.labels.padding = 16;
-Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(9, 23, 71, 0.92)';
+Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(6, 44, 48, 0.92)';
 Chart.defaults.plugins.tooltip.padding = 10;
 Chart.defaults.plugins.tooltip.cornerRadius = 10;
 Chart.defaults.plugins.tooltip.boxPadding = 4;
@@ -90,8 +90,8 @@ function onVisible(canvasId, draw) {
 
 onVisible('chartDays', (el) => {
     const g = el.getContext('2d').createLinearGradient(0, 0, 0, 260);
-    g.addColorStop(0, 'rgba(59, 130, 246, 0.85)');
-    g.addColorStop(1, 'rgba(59, 130, 246, 0.25)');
+    g.addColorStop(0, 'rgba(15, 163, 168, 0.85)');
+    g.addColorStop(1, 'rgba(15, 163, 168, 0.25)');
     new Chart(el, {
         data: {
             labels: data.days,
@@ -119,13 +119,13 @@ onVisible('chartStatus', (el) => new Chart(el, {
 
 onVisible('chartState', (el) => new Chart(el, {
     type: 'bar',
-    data: { labels: data.stateLabels, datasets: [{ label: 'Orders', data: data.stateValues, backgroundColor: '#3B82F6', borderRadius: 6, borderSkipped: false, maxBarThickness: 18 }] },
+    data: { labels: data.stateLabels, datasets: [{ label: 'Orders', data: data.stateValues, backgroundColor: '#0FA3A8', borderRadius: 6, borderSkipped: false, maxBarThickness: 18 }] },
     options: { indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { grid: { color: grid }, border: { display: false }, ticks: { precision: 0 } }, y: { grid: { display: false }, border: { display: false } } } }
 }));
 
 onVisible('chartPayment', (el) => new Chart(el, {
     type: 'doughnut',
-    data: { labels: data.paymentLabels, datasets: [{ data: data.paymentValues, backgroundColor: ['#3B82F6', '#f2a33a', '#7a6ee0'], borderColor: colours.edge, borderWidth: 3, hoverOffset: 6 }] },
+    data: { labels: data.paymentLabels, datasets: [{ data: data.paymentValues, backgroundColor: ['#0FA3A8', '#f2a33a', '#7a6ee0'], borderColor: colours.edge, borderWidth: 3, hoverOffset: 6 }] },
     options: { cutout: '66%', plugins: { legend: { position: 'bottom' } } }
 }));
 

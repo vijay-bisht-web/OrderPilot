@@ -17,19 +17,19 @@
 
 :root {
     --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
-    --glow: 59, 130, 246;          /* r, g, b of the spotlight colour */
+    --glow: 15, 163, 168;          /* r, g, b of the spotlight colour */
     --pulse: 14, 125, 86;          /* r, g, b of the "live" dot */
-    --aur-1: rgba(59, 130, 246, .55);
-    --aur-2: rgba(99, 102, 241, .30);
-    --aur-3: rgba(125, 178, 255, .40);
+    --aur-1: rgba(15, 163, 168, .55);
+    --aur-2: rgba(46, 212, 199, .30);
+    --aur-3: rgba(46, 212, 199, .40);
     --spring: cubic-bezier(.3, 1.5, .5, 1);   /* tiny overshoot, only on button release */
 }
 html[data-theme="dark"] {
-    --glow: 125, 178, 255;
+    --glow: 77, 182, 214;
     --pulse: 67, 209, 160;
-    --aur-1: rgba(23, 70, 162, .50);
-    --aur-2: rgba(90, 80, 220, .38);
-    --aur-3: rgba(59, 130, 246, .34);
+    --aur-1: rgba(30, 126, 160, .50);
+    --aur-2: rgba(30, 126, 160, .38);
+    --aur-3: rgba(77, 182, 214, .34);
 }
 
 /* ---------- Serif accent word + blur-in headings ---------- */
@@ -81,7 +81,7 @@ html.motion .pill { animation: wordIn 700ms var(--ease-out) backwards; }
 .btn:active:not(:disabled):not(.disabled) { transition-duration: .15s, .15s, .15s, .2s, 80ms; }   /* press answers at once, release springs back */
 
 .btn-outline-primary, .btn-outline-secondary, .btn-outline-success, .btn-outline-danger, .btn-outline-dark {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 1px 2px rgba(9, 23, 71, .05);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 1px 2px rgba(6, 44, 48, .05);
 }
 html[data-theme="dark"] .btn-outline-primary, html[data-theme="dark"] .btn-outline-secondary,
 html[data-theme="dark"] .btn-outline-success, html[data-theme="dark"] .btn-outline-danger,
@@ -181,8 +181,8 @@ html.theme-vt::view-transition-new(root) { animation: none; mix-blend-mode: norm
 html.theme-vt::view-transition-new(root) { z-index: 2; }
 html.theme-vt .sidebar, html.theme-vt .topbar { view-transition-name: none; }   /* they must sweep with the page, not fade on their own */
 
-.tfx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; overflow: hidden; --tfx-edge: rgba(255,255,255,.75); --tfx-glow: rgba(125, 178, 255,.55); }
-.tfx-layer.to-dark { --tfx-edge: rgba(125, 178, 255,.85); --tfx-glow: rgba(59, 130, 246,.6); }
+.tfx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; overflow: hidden; --tfx-edge: rgba(255,255,255,.8); --tfx-glow: rgba(46, 212, 199,.55); }
+.tfx-layer.to-dark { --tfx-edge: rgba(169, 228, 247,.85); --tfx-glow: rgba(77, 182, 214,.6); }
 .tfx { position: absolute; view-transition-class: tfx; }
 .tfx-ring {
     left: -100px; width: 200px; height: 200px; border-radius: 50%; transform: scale(0); transform-origin: center;
