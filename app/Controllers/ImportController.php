@@ -279,7 +279,9 @@ class ImportController
                 meta_description = COALESCE(?, meta_description), description = COALESCE(?, description) WHERE id = ?'
         );
         foreach ($plan as [$id, $handle, $title, $meta, $desc]) {
+            $before = ProductPush::snapshot($db, $id);
             $update->execute([$handle, $title, $meta, $desc, $id]);
+            ProductPush::queueIfChanged($db, $id, $before);
         }
 
         return 'Updated the SEO details of ' . count($plan) . ' product(s).';

@@ -28,10 +28,12 @@ CREATE TABLE products (
     name        VARCHAR(200) NOT NULL,
     description TEXT NULL,
     handle      VARCHAR(200) NULL,
+    shopify_product_id BIGINT UNSIGNED NULL,
     meta_title  VARCHAR(255) NULL,
     meta_description VARCHAR(500) NULL,
     is_active   BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_products_shopify (shopify_product_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE product_variants (
@@ -339,4 +341,14 @@ CREATE TABLE IF NOT EXISTS stock_push (
     last_error VARCHAR(255) NULL,
     INDEX idx_push_pending (pushed_at, attempts),
     INDEX idx_push_variant (variant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS product_push (
+    product_id INT UNSIGNED NOT NULL PRIMARY KEY,
+    fields     VARCHAR(80)  NOT NULL,
+    queued_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    pushed_at  DATETIME     NULL,
+    attempts   TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    last_error VARCHAR(255) NULL,
+    INDEX idx_pp_pending (pushed_at, attempts)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

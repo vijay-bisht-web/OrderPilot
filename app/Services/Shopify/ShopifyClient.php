@@ -138,8 +138,8 @@ class ShopifyClient
     }
 
     /** @return array{0: bool, 1: string} */
-    /** Permissions OrderPilot uses: orders, products, stock (read and write) and the stock location. */
-    public const NEEDED_SCOPES = ['read_orders', 'read_products', 'read_inventory', 'write_inventory', 'read_locations'];
+    /** Permissions OrderPilot uses: orders, products (read and write), stock (read and write) and the stock location. */
+    public const NEEDED_SCOPES = ['read_orders', 'read_products', 'write_products', 'read_inventory', 'write_inventory', 'read_locations'];
 
     public function testConnection(): array
     {
@@ -231,7 +231,7 @@ query ($after: String) {
   products(first: 10, after: $after, sortKey: TITLE) {
     pageInfo { hasNextPage endCursor }
     edges { node {
-      id title handle description status
+      id legacyResourceId title handle description status
       seo { title description }
       variants(first: 50) {
         pageInfo { hasNextPage endCursor }
@@ -321,6 +321,7 @@ GQL;
         }
 
         return [
+            'shopify_product_id' => (int) ($node['legacyResourceId'] ?? 0),
             'name'             => mb_substr(trim((string) $node['title']), 0, 200),
             'handle'           => mb_substr((string) ($node['handle'] ?? ''), 0, 200),
             'description'      => (string) ($node['description'] ?? ''),
@@ -600,6 +601,31 @@ GQL;
             if (!$stale || $attempt === 3) {
                 throw new RuntimeException('Shopify: ' . implode('; ', array_column($errors, 'message')));
             }
+        }
+    }
+
+    // ---- Product text push (OrderPilot -> Shopify) ----------------------------------------------------
+
+    /** Shopify product id (gid) that a variant belongs to, or null. */
+    public function productIdOfVariant(int $variantId): ?string
+    {
+        $data = $this->graphql('query ($id: ID!) { productVariant(id: $id) { product { id } } }', ['id' => 'gid://shopify/ProductVariant/' . $variantId]);
+
+        return $data['productVariant']['product']['id'] ?? null;
+    }
+
+    /** @param array $product id plus any of title, descriptionHtml, seo {title, description} */
+    public function updateProduct(array $product): void
+    {
+        $data = $this->graphql(
+            'mutation ($product: ProductUpdateInput!) { productUpdate(product: $product) { product { id } userErrors { field message } } }',
+            ['product' => $product]
+        );
+
+        $errors = $data['productUpdate']['userErrors'] ?? [];
+
+        if ($errors) {
+            throw new RuntimeException('Shopify: ' . implode('; ', array_column($errors, 'message')));
         }
     }
 }

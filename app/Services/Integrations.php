@@ -41,6 +41,7 @@ class Integrations
                 'sync_days_back'=> ['label' => 'First sync: days back', 'default' => '30'],
                 'cod_gateways'  => ['label' => 'COD payment names', 'default' => 'cash on delivery,cod', 'help' => 'Orders paid with these gateways are treated as COD. Comma separated.'],
                 'push_stock'    => ['label' => 'Send stock changes to Shopify', 'type' => 'select', 'options' => ['on' => 'Yes: stock added or removed here also changes Shopify', 'off' => 'No: keep stock only in OrderPilot'], 'default' => 'on'],
+                'push_products' => ['label' => 'Send product title, description and SEO to Shopify', 'type' => 'select', 'options' => ['on' => 'Yes: edits made in OrderPilot also change Shopify', 'off' => 'No: keep product text only in OrderPilot'], 'default' => 'on', 'help' => 'Needs the write_products permission on the Shopify app.'],
                 'location_id'   => ['label' => 'Stock location ID (optional)', 'help' => 'Only needed if your store has more than one location. Shopify admin > Settings > Locations > open one > the number in the address bar.'],
             ],
             'required' => ['shop_domain', 'client_id', 'client_secret'],

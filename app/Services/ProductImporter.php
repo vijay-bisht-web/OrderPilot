@@ -105,8 +105,8 @@ class ProductImporter
                         }
 
                         if ($productId === 0) {
-                            $db->prepare('INSERT INTO products (name, description, handle, meta_title, meta_description, is_active) VALUES (?, ?, ?, ?, ?, ?)')
-                               ->execute([$p['name'], $p['description'], $p['handle'] ?: null, $p['meta_title'] ?: null, $p['meta_description'] ?: null, $p['active'] ? 1 : 0]);
+                            $db->prepare('INSERT INTO products (name, description, handle, meta_title, meta_description, is_active, shopify_product_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+                               ->execute([$p['name'], $p['description'], $p['handle'] ?: null, $p['meta_title'] ?: null, $p['meta_description'] ?: null, $p['active'] ? 1 : 0, ($p['shopify_product_id'] ?? 0) ?: null]);
                             $productId = (int) $db->lastInsertId();
                             $r['products']++;
                         }
@@ -134,9 +134,10 @@ class ProductImporter
                         "UPDATE products SET
                             handle = IF(handle IS NULL OR handle = '', ?, handle),
                             meta_title = IF(meta_title IS NULL OR meta_title = '', ?, meta_title),
-                            meta_description = IF(meta_description IS NULL OR meta_description = '', ?, meta_description)
+                            meta_description = IF(meta_description IS NULL OR meta_description = '', ?, meta_description),
+                            shopify_product_id = COALESCE(shopify_product_id, ?)
                          WHERE id = ?"
-                    )->execute([$p['handle'] ?: null, $p['meta_title'] ?: null, $p['meta_description'] ?: null, $productId]);
+                    )->execute([$p['handle'] ?: null, $p['meta_title'] ?: null, $p['meta_description'] ?: null, ($p['shopify_product_id'] ?? 0) ?: null, $productId]);
                 }
 
                 $db->commit();

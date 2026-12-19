@@ -930,5 +930,88 @@ try {
 check('a stale quantity is re-read and the write is retried', $staleOk && $reads === 2 && $writes === 2);
 HttpClient::$fake = null;
 
+
+// ---------------------------------------------------------------- Product text push (OrderPilot -> Shopify)
+
+$db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
+$db->exec('DELETE FROM product_push');
+ProductPush::reset();
+$db->exec("INSERT INTO products (name, description, meta_title, meta_description) VALUES ('Push Romper', 'Soft romper.', 'Old title', 'Old description')");
+$ppId = (int) $db->lastInsertId();
+$ppBefore = ProductPush::snapshot($db, $ppId);
+$db->prepare("UPDATE products SET meta_title = 'Changed while Shopify is not connected' WHERE id = ?")->execute([$ppId]);
+ProductPush::queueIfChanged($db, $ppId, $ppBefore);
+check('nothing is queued while Shopify is not connected', (int) scalar('SELECT COUNT(*) FROM product_push') === 0 && ProductPush::enabled() === false);
+
+$db->prepare("INSERT INTO integrations (provider, label, config_encrypted) VALUES ('shopify', 'PP', ?)")->execute([Crypto::encrypt(json_encode($shopConfig + ['push_products' => 'on', 'token' => 'shpat_abc', 'token_expires_at' => time() + 5000]))]);
+$ppInt = (int) $db->lastInsertId();
+ProductPush::reset();
+check('product push is on with Shopify connected', ProductPush::enabled() === true);
+
+$ppBefore = ProductPush::snapshot($db, $ppId);
+$db->prepare("UPDATE products SET meta_title = 'New meta title', meta_description = 'New meta description' WHERE id = ?")->execute([$ppId]);
+ProductPush::queueIfChanged($db, $ppId, $ppBefore);
+check('only the changed fields are queued', scalar('SELECT fields FROM product_push WHERE product_id = ?', [$ppId]) === 'seo_title,seo_description');
+$unchanged = ProductPush::snapshot($db, $ppId);
+ProductPush::queueIfChanged($db, $ppId, $unchanged);
+check('an edit that changes nothing queues nothing more', scalar('SELECT fields FROM product_push WHERE product_id = ?', [$ppId]) === 'seo_title,seo_description');
+$ppBefore = ProductPush::snapshot($db, $ppId);
+$db->prepare("UPDATE products SET name = 'Push Romper Deluxe' WHERE id = ?")->execute([$ppId]);
+ProductPush::queueIfChanged($db, $ppId, $ppBefore);
+check('a second edit before sending is merged', scalar('SELECT fields FROM product_push WHERE product_id = ?', [$ppId]) === 'seo_title,seo_description,title');
+
+// no Shopify link yet -> clear message
+HttpClient::$fake = fn ($r) => ['status' => 200, 'body' => json_encode(['data' => []])];
+$unlinked = ProductPush::flush($db);
+check('an unlinked product explains what to do', $unlinked['failed'] === 1 && str_contains($unlinked['message'], 'Import from Shopify'), $unlinked['message']);
+
+// linked through one of its variants -> product id found, stored, text sent
+$db->prepare("INSERT INTO product_variants (product_id, sku, shopify_variant_id, price, stock) VALUES (?, 'PP-1', 4444, 10, 0)")->execute([$ppId]);
+$sentProduct = null; $lookups = 0;
+HttpClient::$fake = function (array $request) use (&$sentProduct, &$lookups) {
+    $body = json_decode($request['body'], true); $query = $body['query'] ?? '';
+    if (str_contains($query, 'productVariant(id')) { $lookups++; return ['status' => 200, 'body' => json_encode(['data' => ['productVariant' => ['product' => ['id' => 'gid://shopify/Product/777']]]])]; }
+    if (str_contains($query, 'productUpdate')) { $sentProduct = $body['variables']['product']; return ['status' => 200, 'body' => json_encode(['data' => ['productUpdate' => ['product' => ['id' => 'x'], 'userErrors' => []]]])]; }
+    return ['status' => 200, 'body' => json_encode(['data' => []])];
+};
+$okPush = ProductPush::flush($db, true);
+check('the product is found through its variant and its id is stored', $okPush['sent'] === 1 && $lookups === 1 && (int) scalar('SELECT shopify_product_id FROM products WHERE id = ?', [$ppId]) === 777);
+check('title and SEO are sent, description is not (it did not change)', $sentProduct['id'] === 'gid://shopify/Product/777' && $sentProduct['title'] === 'Push Romper Deluxe' && $sentProduct['seo']['title'] === 'New meta title' && $sentProduct['seo']['description'] === 'New meta description' && !isset($sentProduct['descriptionHtml']));
+check('queue entry is marked sent', ProductPush::status($db)['pending'] === 0);
+
+// description edit becomes safe HTML paragraphs; an emptied SEO box never wipes Shopify
+$ppBefore = ProductPush::snapshot($db, $ppId);
+$db->prepare("UPDATE products SET description = ?, meta_title = '' WHERE id = ?")->execute(["Line one <b>&</b>\nline two\n\nSecond paragraph", $ppId]);
+ProductPush::queueIfChanged($db, $ppId, $ppBefore);
+$sentProduct = null; $lookups = 0;
+ProductPush::flush($db);
+check('description is sent as escaped HTML paragraphs', $sentProduct['descriptionHtml'] === '<p>Line one &lt;b&gt;&amp;&lt;/b&gt;<br>line two</p><p>Second paragraph</p>', (string) ($sentProduct['descriptionHtml'] ?? ''));
+check('a cleared meta title is not sent (never wipes Shopify) and the stored id is reused', !isset($sentProduct['seo']) && $lookups === 0);
+
+// Shopify refuses -> error kept, retry works
+$ppBefore = ProductPush::snapshot($db, $ppId);
+$db->prepare("UPDATE products SET meta_description = 'Another description' WHERE id = ?")->execute([$ppId]);
+ProductPush::queueIfChanged($db, $ppId, $ppBefore);
+HttpClient::$fake = fn ($r) => ['status' => 200, 'body' => json_encode(['data' => ['productUpdate' => ['product' => null, 'userErrors' => [['field' => ['x'], 'message' => 'Title is too long']]]]])];
+$bad = ProductPush::flush($db);
+check('a refusal is kept with its reason', $bad['failed'] === 1 && str_contains((string) scalar('SELECT last_error FROM product_push WHERE product_id = ?', [$ppId]), 'Title is too long') && ProductPush::status($db)['pending'] === 1);
+HttpClient::$fake = fn ($r) => ['status' => 200, 'body' => json_encode(['data' => ['productUpdate' => ['product' => ['id' => 'x'], 'userErrors' => []]]])];
+check('Retry sends it', ProductPush::flush($db, true)['sent'] === 1 && ProductPush::status($db)['pending'] === 0);
+
+// the importer remembers the Shopify product id and queues nothing
+$db->exec('DELETE FROM product_push');
+$impNode = ['id' => 'gid://shopify/Product/888', 'legacyResourceId' => '888', 'title' => 'Imported Thing', 'handle' => 'imported-thing', 'description' => '', 'status' => 'ACTIVE', 'seo' => ['title' => 'T', 'description' => 'D'],
+    'variants' => ['pageInfo' => ['hasNextPage' => false], 'edges' => [['node' => ['legacyResourceId' => '8801', 'sku' => 'IMP-1', 'price' => '5', 'inventoryQuantity' => 1, 'inventoryItem' => ['legacyResourceId' => '8802'], 'selectedOptions' => []]]]]];
+ProductImporter::fromStore($db, [ShopifyClient::normaliseProduct($impNode)], false);
+check('import stores the Shopify product id and queues no push', (int) scalar("SELECT shopify_product_id FROM products WHERE name = 'Imported Thing'") === 888 && (int) scalar('SELECT COUNT(*) FROM product_push') === 0);
+
+// the connection test now also wants write_products
+check('write_products is one of the permissions that are checked', in_array('write_products', ShopifyClient::NEEDED_SCOPES, true));
+
+HttpClient::$fake = null;
+$db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
+$db->exec('DELETE FROM product_push');
+ProductPush::reset();
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

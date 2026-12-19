@@ -43,6 +43,7 @@ $page('GET', '/products/variants', 'ProductController', 'variants', fn () => [(i
 $page('POST', '/products/variants', 'ProductController', 'storeVariant');
 $page('POST', '/products/save', 'ProductController', 'save');
 $page('POST', '/products/seo-autofill', 'ProductController', 'seoAutofill');
+$page('POST', '/products/shopify-push', 'ProductController', 'shopifyPush');
 $page('GET', '/products/seo-export', 'ProductController', 'seoExport');
 
 // Inventory

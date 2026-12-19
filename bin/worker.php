@@ -51,6 +51,11 @@ if (in_array($task, ['sync', 'all'], true)) {
     if ($push['sent'] || $push['failed']) {
         echo date('H:i:s') . " stock to Shopify: {$push['message']}\n";
     }
+
+    $push = ProductPush::flush($db);
+    if ($push['sent'] || $push['failed']) {
+        echo date('H:i:s') . " products to Shopify: {$push['message']}\n";
+    }
 }
 
 // Keep the logs from growing forever

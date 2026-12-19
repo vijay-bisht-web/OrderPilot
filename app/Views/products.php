@@ -31,6 +31,14 @@ $levelIcon = ['good' => 'check', 'short' => 'alert', 'long' => 'alert', 'over' =
         <button class="btn btn-primary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#newProduct" aria-expanded="false"><?= icon('plus', 16) ?> New product</button>
     </div>
 </div>
+<?php if (ProductPush::enabled()): $pp = ProductPush::status(getConnection()); if ($pp['pending'] > 0): ?>
+    <form method="post" action="/products/shopify-push" class="undo-bar mb-3">
+        <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+        <input type="hidden" name="back" value="<?= e($here) ?>">
+        <span><?= icon('history', 16) ?> <?= (int) $pp['pending'] ?> product<?= $pp['pending'] === 1 ? '' : 's' ?> not yet updated in Shopify<?= $pp['error'] ? ': ' . e($pp['error']) : '.' ?></span>
+        <button class="btn btn-outline-secondary btn-sm">Retry now</button>
+    </form>
+<?php endif; endif; ?>
 
 <?php if ($error !== ''): ?>
     <div class="alert alert-danger"><?= e($error) ?></div>

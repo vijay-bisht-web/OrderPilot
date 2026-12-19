@@ -243,3 +243,16 @@ Many stores have variants with no SKU. OrderPilot now remembers each variant's *
 
 Inventory > **Stock history** lists every stock change: date and time, product, variant (SKU, colour, size), how many were added or removed, the stock after, the source (edited in Inventory, bulk, CSV import, order, Shopify sync...), the note and who did it. By default it shows what was changed in OrderPilot in the last 30 days. Filters: which kind of change, only added / only removed, date range and search. The tiles total units added, removed and net for the current filter, and **Export CSV** downloads the same rows.
 
+## Product title, description and SEO also change Shopify
+
+When Shopify is connected, saving a product in OrderPilot (the Products page row, "SEO CSV > Import", or "Draft SEO text") sends what changed to the Shopify product: **title**, **description**, **meta title** and **meta description**.
+
+* Only changed fields are sent, and an **empty box is never sent**, so it cannot wipe Shopify's text.
+* The URL **handle** is never sent (changing it would break links).
+* The description is sent as simple paragraphs. If your Shopify description has rich formatting (images, bold, lists), do **not** edit the description in OrderPilot; edit only the title and SEO text.
+* Needs the **`write_products`** scope on the Shopify app: add it, release a new version and update the app on the store. Settings > Shopify > Test connection lists any missing permission.
+* If Shopify says no, the change waits. The Products page shows "N products not yet updated in Shopify: <reason>" with **Retry now**; the worker retries too.
+* A product is linked to Shopify by **Import from Shopify** (it remembers each product's Shopify id).
+* Switch off with Settings > Shopify > "Send product title, description and SEO to Shopify" = No.
+* Database: run `database/migrations/008_product_push.sql` once (open the `orderpilot` database in phpMyAdmin first, then Import).
+

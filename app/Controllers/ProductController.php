@@ -208,9 +208,13 @@ class ProductController
             return;
         }
 
+        $before = ProductPush::snapshot($db, $id);
+
         $db->prepare(
             'UPDATE products SET name = ?, description = ?, handle = ?, meta_title = ?, meta_description = ?, is_active = ? WHERE id = ?'
         )->execute([$name, $desc, $handle ?: null, $title ?: null, $meta ?: null, $active, $id]);
+
+        ProductPush::queueIfChanged($db, $id, $before);
 
         logActivity('product_updated', 'product', $id, mb_substr($name, 0, 100));
 
@@ -218,6 +222,20 @@ class ProductController
             'ok' => true, 'name' => $name, 'handle' => $handle, 'active' => (bool) $active,
             'score' => Seo::score($title, $meta), 'issues' => Seo::issues($title, $meta),
         ]);
+    }
+
+    /** "Retry now" on the Products page banner. */
+    public function shopifyPush(): void
+    {
+        if (!ProductPush::enabled()) {
+            flash('danger', 'Sending product text to Shopify is off, or Shopify is not connected (Settings).');
+            redirect('/products');
+        }
+
+        @set_time_limit(120);
+        $result = ProductPush::flush(getConnection(), true);
+        flash($result['failed'] ? 'danger' : 'success', 'Shopify products: ' . $result['message']);
+        redirect(backTo('/products'));
     }
 
     /** Fills every EMPTY meta title / description from the product name and description. Existing text is never touched. */
@@ -240,6 +258,7 @@ class ProductController
             $title = (string) $row['meta_title'] !== '' ? $row['meta_title'] : Seo::suggestTitle($row['name'], $store);
             $desc  = (string) $row['meta_description'] !== '' ? $row['meta_description'] : Seo::suggestDescription((string) $row['description'], $row['name'], $store);
             $update->execute([$title, $desc, $row['id']]);
+            ProductPush::queueIfChanged($db, (int) $row['id'], $row);
             $filled++;
         }
         $db->commit();
