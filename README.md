@@ -74,7 +74,7 @@ Expect `0 failed` at the end.
 ## Inventory and product SEO
 
 **Inventory** (Sales > Inventory) lists every variant with its stock.
-- Filter tiles: **All / In stock / Low stock / Out of stock**. Low stock means 5 units or fewer; change it in `config/inventory.php`.
+- Filter tiles: **All / In stock / Low stock / Out of stock**. Low stock means 4 units or fewer (1 to 4); change it in `config/inventory.php`.
 - Press **+ / -** (hold Shift for 10) or type a number on as many rows as you like, then press **Save changes** once.
   If someone changed a row while you were editing, that row is skipped and you are told.
 - **Bulk update:** tick rows (or "select all matching" to cover every page of a filter), then **Add**, **Remove** or **Set to** a quantity.

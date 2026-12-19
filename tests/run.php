@@ -546,7 +546,7 @@ $db->beginTransaction();
 InventoryService::adjust($db, $iv, 0, 'manual');
 $db->commit();
 check('no-change is not logged', count($moves($iv)) === 3);
-check('stock status thresholds', InventoryService::status(0) === 'out' && InventoryService::status(1) === 'low' && InventoryService::status(5) === 'low' && InventoryService::status(6) === 'in');
+check('stock status thresholds', InventoryService::status(0) === 'out' && InventoryService::status(1) === 'low' && InventoryService::status(4) === 'low' && InventoryService::status(5) === 'in');
 check('missing variant is refused', throws(function () use ($db) { $db->beginTransaction(); InventoryService::adjust($db, 999999, 1, 'manual'); }, 'no longer exists'));
 $db->rollBack();
 $sum = InventoryService::summary($db);
