@@ -198,10 +198,10 @@
     }
     showTheme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
 
-    // The theme change sweeps across the page from the left edge like a growing bubble, with small bubbles popping along the way.
+    // The theme change grows out of the theme button like a bubble and sweeps over the whole page, with small bubbles popping along the way.
     // It uses the browser's View Transitions: the new theme is revealed through a circle that expands. Where that is not
     // available (or "reduce motion" is on) the theme simply fades over in a third of a second.
-    var DURATION = 700;
+    var DURATION = 1100;
     var themeRun = null;
 
     function ease(t) {   // cubic-bezier(.65, 0, .35, 1) solved for time: gives how far the sweep has got at time t
@@ -224,7 +224,7 @@
         window.dispatchEvent(new Event('themechange'));
     }
 
-    function sweepTheme(next) {
+    function sweepTheme(next, from) {
         var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         var capable = typeof document.startViewTransition === 'function' && window.CSS && CSS.supports && CSS.supports('view-transition-class', 'x');
 
@@ -238,7 +238,8 @@
         }
 
         var W = window.innerWidth, H = window.innerHeight;
-        var R = Math.ceil(Math.hypot(W, H / 2)) + 40;   // far enough to cover the farthest corner
+        var ox = from ? from.x : 0, oy = from ? from.y : H / 2;   // the bubble starts at the theme button
+        var R = Math.ceil(Math.hypot(Math.max(ox, W - ox), Math.max(oy, H - oy))) + 40;   // far enough to cover the farthest corner
         var layer = document.createElement('div');
         layer.className = 'tfx-layer ' + (next === 'dark' ? 'to-dark' : 'to-light');
         layer.setAttribute('aria-hidden', 'true');
@@ -246,16 +247,17 @@
         var ring = document.createElement('div');
         ring.className = 'tfx tfx-ring';
         ring.style.viewTransitionName = 'tfx-ring';
-        ring.style.top = (H / 2 - 100) + 'px';
+        ring.style.left = (ox - 100) + 'px';
+        ring.style.top = (oy - 100) + 'px';
         layer.appendChild(ring);
 
         var bubbles = [];
         var COUNT = W < 700 ? 9 : 16;
         for (var i = 0; i < COUNT; i++) {
             var progress = (i + 0.4 + Math.random() * 0.5) / COUNT;
-            var angle = (Math.random() * 2 - 1) * 1.1;                   // up or down from the middle, in radians
-            var x = progress * R * Math.cos(angle);
-            var y = H / 2 + progress * R * Math.sin(angle) * 0.9;
+            var angle = Math.random() * Math.PI * 2;                     // any direction around the button
+            var x = ox + progress * R * Math.cos(angle);
+            var y = oy + progress * R * Math.sin(angle);
             var size = 16 + Math.round(Math.random() * 40);
 
             if (x < size || x > W - size || y < size || y > H - size) { continue; }
@@ -290,7 +292,7 @@
             var easing = 'cubic-bezier(.65, 0, .35, 1)';
 
             animations.push(root.animate(
-                { clipPath: ['circle(0px at 0px 50%)', 'circle(' + R + 'px at 0px 50%)'] },
+                { clipPath: ['circle(0px at ' + ox + 'px ' + oy + 'px)', 'circle(' + R + 'px at ' + ox + 'px ' + oy + 'px)'] },
                 { duration: DURATION, easing: easing, fill: 'both', pseudoElement: '::view-transition-new(root)' }
             ));
             animations.push(ring.animate(
@@ -311,7 +313,8 @@
 
     if (themeButton) {
         themeButton.addEventListener('click', function () {
-            sweepTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+            var box = themeButton.getBoundingClientRect();
+            sweepTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark', { x: box.left + box.width / 2, y: box.top + box.height / 2 });
         });
     }
 

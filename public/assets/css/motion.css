@@ -175,7 +175,7 @@ html.motion .reveal.in {
 }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 240ms; animation-timing-function: var(--ease-out); }
 
-/* ---------- Theme change: a bubble sweeps from the left edge, small bubbles pop along the way ---------- */
+/* ---------- Theme change: a bubble grows out of the theme button, small bubbles pop along the way ---------- */
 html.theme-vt::view-transition-old(root),
 html.theme-vt::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 html.theme-vt::view-transition-new(root) { z-index: 2; }
@@ -185,7 +185,7 @@ html.theme-vt .sidebar, html.theme-vt .topbar { view-transition-name: none; }   
 .tfx-layer.to-dark { --tfx-edge: rgba(169, 228, 247,.85); --tfx-glow: rgba(77, 182, 214,.6); }
 .tfx { position: absolute; view-transition-class: tfx; }
 .tfx-ring {
-    left: -100px; width: 200px; height: 200px; border-radius: 50%; transform: scale(0); transform-origin: center;
+    width: 200px; height: 200px; border-radius: 50%; transform: scale(0); transform-origin: center;
     background: radial-gradient(circle closest-side, transparent 84%, var(--tfx-glow) 92%, var(--tfx-edge) 97%, transparent 100%);
 }
 .tfx-bubble {

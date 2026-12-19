@@ -105,7 +105,7 @@ These meta fields are stored in OrderPilot. They are not yet pushed to Shopify.
   It is decoration only: it switches itself off when your device asks for reduced motion, and the mouse-only effects are skipped on touch screens.
   To remove it completely, delete the two `motion` lines in `app/Views/layouts/main.php` (and the login pages).
 
-**Theme button.** Switching dark/light sweeps the new theme across the page from the left edge like a growing bubble, with small bubbles popping along the way (about 0.7 seconds). It uses the browser's View Transitions; browsers without them, or devices set to "reduce motion", just fade over. The code is `sweepTheme()` in `public/assets/js/ui.js` and the `.tfx` rules in `motion.css`; change `DURATION` to make it faster or slower.
+**Theme button.** Switching dark/light grows the new theme out of the theme button like a bubble across the whole page, with small bubbles popping along the way (about 1.1 seconds). It uses the browser's View Transitions; browsers without them, or devices set to "reduce motion", just fade over. The code is `sweepTheme()` in `public/assets/js/ui.js` and the `.tfx` rules in `motion.css`; change `DURATION` to make it faster or slower.
 
 ## Security
 
