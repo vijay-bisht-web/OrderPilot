@@ -601,6 +601,13 @@ check('decoy: output varies between calls', count($seen) > 5);
 
 // ---------------------------------------------------------------- Stock push (OrderPilot -> Shopify)
 
+$levelsReply = function (string $query, array $vars): ?array {
+    if (!str_contains($query, 'nodes(ids')) { return null; }
+    $nodes = [];
+    foreach ($vars['ids'] as $id) { $nodes[] = ['id' => $id, 'inventoryLevel' => ['quantities' => [['name' => 'available', 'quantity' => 10]]]]; }
+    return ['status' => 200, 'body' => json_encode(['data' => ['nodes' => $nodes]])];
+};
+
 $db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
 $db->exec('DELETE FROM stock_push');
 StockPush::reset();
@@ -643,9 +650,13 @@ StockPush::enqueueBatch($db, $batch);
 check('enqueueBatch queues the batch lines', $reasonsQueued() === 2);
 
 $sent = []; $itemsFor = [$pv['sku'] => 'gid://shopify/InventoryItem/11', $pv2['sku'] => 'gid://shopify/InventoryItem/22'];
-HttpClient::$fake = function (array $request) use (&$sent, &$itemsFor) {
+HttpClient::$fake = function (array $request) use (&$sent, &$itemsFor, $levelsReply) {
     $body  = json_decode($request['body'], true);
     $query = $body['query'] ?? '';
+
+    if ($reply = $levelsReply($query, $body['variables'] ?? [])) {
+        return $reply;
+    }
 
     if (str_contains($query, 'locations(')) {
         return ['status' => 200, 'body' => json_encode(['data' => ['locations' => ['edges' => [['node' => ['id' => 'gid://shopify/Location/5', 'name' => 'Shop', 'isActive' => true]]]]]])];
@@ -670,6 +681,7 @@ $byItem = array_column($changes, 'delta', 'inventoryItemId');
 check('flush sends one adjustment with both variants', count($sent) === 1 && count($changes) === 2, json_encode($result));
 check('flush sends the DELTAS (+20 and +10), not totals', ($byItem['gid://shopify/InventoryItem/11'] ?? null) === 20 && ($byItem['gid://shopify/InventoryItem/22'] ?? null) === 10);
 check('flush uses the only location, "available" quantity and an idempotency key', $changes[0]['locationId'] === 'gid://shopify/Location/5' && $sent[0]['input']['name'] === 'available' && preg_match('/@idempotent\(key: "[a-f0-9]{32}"\)/', $sent[0]['query']) === 1);
+check('every change carries changeFromQuantity (the quantity Shopify had)', ($changes[0]['changeFromQuantity'] ?? null) === 10 && ($changes[1]['changeFromQuantity'] ?? null) === 10);
 check('queue is marked as sent', (int) scalar('SELECT COUNT(*) FROM stock_push WHERE pushed_at IS NULL') === 0 && $result['sent'] === 2);
 $again = StockPush::flush($db);
 check('second flush sends nothing', count($sent) === 1 && $again['sent'] === 0);
@@ -708,8 +720,10 @@ $retry = StockPush::flush($db, true);
 check('retry sends the waiting change', $retry['sent'] === 1 && $sent[0]['input']['changes'][0]['delta'] === 3 && StockPush::status($db)['pending'] === 0);
 
 // Shopify refuses -> error kept
-HttpClient::$fake = function (array $request) use ($itemsFor) {
-    $query = json_decode($request['body'], true)['query'] ?? '';
+HttpClient::$fake = function (array $request) use ($itemsFor, $levelsReply) {
+    $body  = json_decode($request['body'], true);
+    $query = $body['query'] ?? '';
+    if ($reply = $levelsReply($query, $body['variables'] ?? [])) { return $reply; }
     if (str_contains($query, 'locations(')) {
         return ['status' => 200, 'body' => json_encode(['data' => ['locations' => ['edges' => [['node' => ['id' => 'gid://shopify/Location/5', 'name' => 'Shop', 'isActive' => true]]]]]])];
     }
@@ -818,8 +832,9 @@ $db->beginTransaction();
 InventoryService::adjust($db, $vid2, 20, 'manual');
 $db->commit();
 $lookups = 0; $adj = null;
-HttpClient::$fake = function (array $request) use (&$lookups, &$adj) {
+HttpClient::$fake = function (array $request) use (&$lookups, &$adj, $levelsReply) {
     $body = json_decode($request['body'], true); $query = $body['query'] ?? '';
+    if ($reply = $levelsReply($query, $body['variables'] ?? [])) { return $reply; }
     if (str_contains($query, 'productVariants(')) { $lookups++; }
     if (str_contains($query, 'inventoryAdjustQuantities')) { $adj = $body['variables']['input']['changes']; return ['status' => 200, 'body' => json_encode(['data' => ['inventoryAdjustQuantities' => ['userErrors' => []]]])]; }
     return ['status' => 200, 'body' => json_encode(['data' => []])];
@@ -883,6 +898,27 @@ HttpClient::$fake = function (array $request) use (&$staleCalls, &$tokenMints) {
 };
 $staleClient = new ShopifyClient(0, $shopConfig + ['token' => 'shpat_old', 'token_expires_at' => time() + 5000]);
 check('a stale token is renewed after "access denied" and the call then works', $staleClient->locationId() === 'gid://shopify/Location/5' && $tokenMints === 1 && $staleCalls === 2);
+HttpClient::$fake = null;
+
+
+// stock changed in Shopify between our read and write: read again and retry
+$reads = 0; $writes = 0;
+HttpClient::$fake = function (array $request) use (&$reads, &$writes) {
+    $body = json_decode($request['body'], true); $query = $body['query'] ?? '';
+    if (str_contains($query, 'nodes(ids')) {
+        $reads++;
+        return ['status' => 200, 'body' => json_encode(['data' => ['nodes' => [['id' => 'gid://shopify/InventoryItem/1', 'inventoryLevel' => ['quantities' => [['name' => 'available', 'quantity' => 10 + $reads]]]]]]])];
+    }
+    $writes++;
+    $from = $body['variables']['input']['changes'][0]['changeFromQuantity'];
+    $err  = $writes === 1 ? [['field' => ['x'], 'message' => 'Stale', 'code' => 'CHANGE_FROM_QUANTITY_STALE']] : [];
+    return ['status' => 200, 'body' => json_encode(['data' => ['inventoryAdjustQuantities' => ['userErrors' => $err]]])];
+};
+$staleOk = true;
+try {
+    (new ShopifyClient(0, $shopConfig + ['token' => 'shpat_abc', 'token_expires_at' => time() + 5000]))->adjustInventory([['inventoryItemId' => 'gid://shopify/InventoryItem/1', 'locationId' => 'gid://shopify/Location/5', 'delta' => 4]], 'abc');
+} catch (Throwable $e) { $staleOk = false; }
+check('a stale quantity is re-read and the write is retried', $staleOk && $reads === 2 && $writes === 2);
 HttpClient::$fake = null;
 
 echo "\n$passed passed, $failed failed\n";

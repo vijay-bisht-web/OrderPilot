@@ -505,27 +505,81 @@ GQL;
     }
 
     /**
+     * Today's "available" quantity of each stock item at a location (null when the item is not stocked there).
+     * @param string[] $itemIds
+     * @return array<string, int|null>
+     */
+    public function availableQuantities(array $itemIds, string $locationId): array
+    {
+        $out = [];
+
+        foreach (array_chunk(array_values(array_unique($itemIds)), 100) as $chunk) {
+            $data = $this->graphql(
+                'query ($ids: [ID!]!, $loc: ID!) { nodes(ids: $ids) { ... on InventoryItem { id inventoryLevel(locationId: $loc) { quantities(names: ["available"]) { name quantity } } } } }',
+                ['ids' => $chunk, 'loc' => $locationId]
+            );
+
+            foreach ($data['nodes'] ?? [] as $node) {
+                if (!is_array($node) || empty($node['id'])) {
+                    continue;
+                }
+
+                $out[$node['id']] = null;
+                foreach ($node['inventoryLevel']['quantities'] ?? [] as $q) {
+                    if (($q['name'] ?? '') === 'available') {
+                        $out[$node['id']] = (int) $q['quantity'];
+                    }
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Adds (or removes, when negative) stock. Sent as a change, not a total, so sales made in Shopify meanwhile stay counted.
-     * The idempotency key makes a repeated request (for example after a timeout) count only once.
+     * Shopify requires the quantity we last saw (changeFromQuantity): if it changed in between, nothing is written and
+     * we read again and retry (up to 3 times). The idempotency key makes a repeated request count only once.
      * @param array<int, array{inventoryItemId: string, locationId: string, delta: int}> $changes
      */
     public function adjustInventory(array $changes, string $idempotencyKey): void
     {
-        $key  = preg_replace('/[^a-f0-9]/', '', strtolower($idempotencyKey));
-        $data = $this->graphql(
-            'mutation ($input: InventoryAdjustQuantitiesInput!) {
-               inventoryAdjustQuantities(input: $input) @idempotent(key: "' . $key . '") {
-                 inventoryAdjustmentGroup { id }
-                 userErrors { field message }
-               }
-             }',
-            ['input' => ['name' => 'available', 'reason' => 'correction', 'changes' => $changes]]
-        );
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            $current = $this->availableQuantities(array_column($changes, 'inventoryItemId'), $changes[0]['locationId']);
 
-        $errors = $data['inventoryAdjustQuantities']['userErrors'] ?? [];
+            foreach ($changes as &$change) {
+                $seen = $current[$change['inventoryItemId']] ?? null;
 
-        if ($errors) {
-            throw new RuntimeException('Shopify: ' . implode('; ', array_column($errors, 'message')));
+                if ($seen === null) {
+                    throw new RuntimeException('This item is not stocked at the chosen Shopify location (or inventory tracking is off for it).');
+                }
+
+                $change['changeFromQuantity'] = $seen;
+            }
+            unset($change);
+
+            $key  = md5($idempotencyKey . '|' . json_encode($changes));
+            $data = $this->graphql(
+                'mutation ($input: InventoryAdjustQuantitiesInput!) {
+                   inventoryAdjustQuantities(input: $input) @idempotent(key: "' . $key . '") {
+                     inventoryAdjustmentGroup { id }
+                     userErrors { field message code }
+                   }
+                 }',
+                ['input' => ['name' => 'available', 'reason' => 'correction', 'changes' => $changes]]
+            );
+
+            $errors = $data['inventoryAdjustQuantities']['userErrors'] ?? [];
+
+            if (!$errors) {
+                return;
+            }
+
+            $stale = array_filter($errors, fn ($e) => ($e['code'] ?? '') === 'CHANGE_FROM_QUANTITY_STALE');
+
+            if (!$stale || $attempt === 3) {
+                throw new RuntimeException('Shopify: ' . implode('; ', array_column($errors, 'message')));
+            }
         }
     }
 }
