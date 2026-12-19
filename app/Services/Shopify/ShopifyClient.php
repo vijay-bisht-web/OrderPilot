@@ -102,10 +102,22 @@ class ShopifyClient
 
             if ($errors) {
                 $throttled = false;
+                $denied    = false;
                 foreach ((array) $errors as $error) {
                     if (($error['extensions']['code'] ?? '') === 'THROTTLED') {
                         $throttled = true;
                     }
+                    if (($error['extensions']['code'] ?? '') === 'ACCESS_DENIED' || stripos((string) ($error['message'] ?? ''), 'access denied') !== false) {
+                        $denied = true;
+                    }
+                }
+
+                // A token only carries the permissions the app had when the token was made. After scopes were added
+                // and the app updated, the saved token (valid for 24 h) is stale: get a new one and try once more.
+                if ($denied && !$refreshed) {
+                    $refreshed = true;
+                    $this->token(true);
+                    continue;
                 }
 
                 if ($throttled && $attempt < 3) {

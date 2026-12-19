@@ -838,6 +838,9 @@ $pgCfg = $shopConfig + ['token' => 'shpat_abc', 'token_expires_at' => time() + 5
 $vnode = fn (int $id) => ['node' => ['legacyResourceId' => (string) $id, 'sku' => '', 'price' => '10', 'inventoryQuantity' => 1, 'inventoryItem' => ['legacyResourceId' => (string) ($id + 1000)], 'selectedOptions' => [['name' => 'Size', 'value' => 'S' . $id]]]];
 $pagedCalls = 0;
 HttpClient::$fake = function (array $request) use ($vnode, &$pagedCalls) {
+    if (str_contains($request['url'], 'oauth/access_token')) {
+        return ['status' => 200, 'body' => json_encode(['access_token' => 'shpat_abc', 'expires_in' => 86399])];
+    }
     $query = json_decode($request['body'], true)['query'] ?? '';
     if (str_contains($query, 'product(id')) {
         $pagedCalls++;
@@ -862,6 +865,24 @@ try {
 } catch (RuntimeException $e) {
     check('missing read_locations explains the fix', str_contains($e->getMessage(), 'Stock location ID') && str_contains($e->getMessage(), 'read_locations'));
 }
+HttpClient::$fake = null;
+
+
+// a stale token (made before scopes were added) is replaced once when Shopify says "access denied"
+$staleCalls = 0; $tokenMints = 0;
+HttpClient::$fake = function (array $request) use (&$staleCalls, &$tokenMints) {
+    if (str_contains($request['url'], 'oauth/access_token')) {
+        $tokenMints++;
+        return ['status' => 200, 'body' => json_encode(['access_token' => 'shpat_new', 'expires_in' => 86399])];
+    }
+    $staleCalls++;
+    if (in_array('X-Shopify-Access-Token: shpat_old', $request['headers'], true)) {
+        return ['status' => 200, 'body' => json_encode(['errors' => [['message' => 'Access denied for locations field.']]])];
+    }
+    return ['status' => 200, 'body' => json_encode(['data' => ['locations' => ['edges' => [['node' => ['id' => 'gid://shopify/Location/5', 'name' => 'Shop', 'isActive' => true]]]]]])];
+};
+$staleClient = new ShopifyClient(0, $shopConfig + ['token' => 'shpat_old', 'token_expires_at' => time() + 5000]);
+check('a stale token is renewed after "access denied" and the call then works', $staleClient->locationId() === 'gid://shopify/Location/5' && $tokenMints === 1 && $staleCalls === 2);
 HttpClient::$fake = null;
 
 echo "\n$passed passed, $failed failed\n";
