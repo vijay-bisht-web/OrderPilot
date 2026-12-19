@@ -199,10 +199,10 @@ query ($after: String) {
   products(first: 10, after: $after, sortKey: TITLE) {
     pageInfo { hasNextPage endCursor }
     edges { node {
-      title handle description status
+      id title handle description status
       seo { title description }
       variants(first: 50) {
-        pageInfo { hasNextPage }
+        pageInfo { hasNextPage endCursor }
         edges { node { legacyResourceId sku title price inventoryQuantity inventoryItem { legacyResourceId } selectedOptions { name value } } }
       }
     } }
@@ -225,7 +225,29 @@ GQL;
             $block = $data['products'] ?? ['edges' => [], 'pageInfo' => ['hasNextPage' => false]];
 
             foreach ($block['edges'] as $edge) {
-                yield self::normaliseProduct($edge['node']);
+                $node = $edge['node'];
+
+                // a product with more than 50 variants: read the rest 100 at a time
+                $more = $node['variants']['pageInfo'] ?? [];
+                while (!empty($more['hasNextPage']) && !empty($more['endCursor']) && !empty($node['id'])) {
+                    $page = $this->graphql(
+                        'query ($id: ID!, $after: String) { product(id: $id) { variants(first: 100, after: $after) {
+                           pageInfo { hasNextPage endCursor }
+                           edges { node { legacyResourceId sku title price inventoryQuantity inventoryItem { legacyResourceId } selectedOptions { name value } } }
+                         } } }',
+                        ['id' => $node['id'], 'after' => $more['endCursor']]
+                    )['product']['variants'] ?? null;
+
+                    if (!$page) {
+                        break;
+                    }
+
+                    $node['variants']['edges'] = array_merge($node['variants']['edges'], $page['edges']);
+                    $more = $page['pageInfo'];
+                }
+
+                $node['variants']['pageInfo'] = ['hasNextPage' => false];
+                yield self::normaliseProduct($node);
             }
 
             $after = $block['pageInfo']['endCursor'] ?? null;
@@ -409,7 +431,15 @@ GQL;
             return str_starts_with($saved, 'gid://') ? $saved : 'gid://shopify/Location/' . preg_replace('/\D/', '', $saved);
         }
 
-        $data = $this->graphql('query { locations(first: 10) { edges { node { id name isActive } } } }');
+        try {
+            $data = $this->graphql('query { locations(first: 10) { edges { node { id name isActive } } } }');
+        } catch (RuntimeException $exception) {
+            if (stripos($exception->getMessage(), 'access denied') !== false) {
+                throw new RuntimeException('The Shopify app may not read locations. Easiest fix: in OrderPilot Settings > Shopify, type your Stock location ID (Shopify admin > Settings > Locations > open the location > the number in the address bar). Or add the read_locations scope to the app, release a new version and update the app on the store.');
+            }
+
+            throw $exception;
+        }
         $active = [];
 
         foreach ($data['locations']['edges'] ?? [] as $edge) {

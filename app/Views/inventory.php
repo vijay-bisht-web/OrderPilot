@@ -24,7 +24,7 @@ $exportQs = queryWith(['page' => null]);
             <form method="post" action="/inventory/shopify-import" class="m-0" data-confirm="Copy products and stock from Shopify? Existing SKUs keep their price; stock is only changed if the box is ticked.">
                 <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                 <label class="form-check form-check-inline m-0 small text-muted" title="Also set the stock of SKUs you already have to Shopify's number">
-                    <input type="checkbox" class="form-check-input" name="update_stock" value="1"> Update stock
+                    <input type="checkbox" class="form-check-input" name="update_stock" value="1" checked> Update stock
                 </label>
                 <button class="btn btn-outline-primary btn-sm">Import from Shopify</button>
             </form>

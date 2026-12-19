@@ -831,5 +831,38 @@ $db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
 $db->exec('DELETE FROM stock_push');
 StockPush::reset();
 
+
+// ---------------------------------------------------------------- Products with more than 50 variants, location error hint
+
+$pgCfg = $shopConfig + ['token' => 'shpat_abc', 'token_expires_at' => time() + 5000];
+$vnode = fn (int $id) => ['node' => ['legacyResourceId' => (string) $id, 'sku' => '', 'price' => '10', 'inventoryQuantity' => 1, 'inventoryItem' => ['legacyResourceId' => (string) ($id + 1000)], 'selectedOptions' => [['name' => 'Size', 'value' => 'S' . $id]]]];
+$pagedCalls = 0;
+HttpClient::$fake = function (array $request) use ($vnode, &$pagedCalls) {
+    $query = json_decode($request['body'], true)['query'] ?? '';
+    if (str_contains($query, 'product(id')) {
+        $pagedCalls++;
+        return ['status' => 200, 'body' => json_encode(['data' => ['product' => ['variants' => ['pageInfo' => ['hasNextPage' => false, 'endCursor' => null], 'edges' => [$vnode(3), $vnode(4)]]]]])];
+    }
+    if (str_contains($query, 'products(first')) {
+        return ['status' => 200, 'body' => json_encode(['data' => ['products' => ['pageInfo' => ['hasNextPage' => false, 'endCursor' => null], 'edges' => [['node' => [
+            'id' => 'gid://shopify/Product/1', 'title' => 'Big product', 'handle' => 'big', 'description' => '', 'status' => 'ACTIVE', 'seo' => [],
+            'variants' => ['pageInfo' => ['hasNextPage' => true, 'endCursor' => 'abc'], 'edges' => [$vnode(1), $vnode(2)]]]]]]]])];
+    }
+    if (str_contains($query, 'locations(')) {
+        return ['status' => 200, 'body' => json_encode(['errors' => [['message' => 'Access denied for locations field. Required access: `read_locations` access scope.']]])];
+    }
+    return ['status' => 200, 'body' => json_encode(['data' => []])];
+};
+$bigClient = new ShopifyClient(0, $pgCfg);
+$all = iterator_to_array($bigClient->fetchProducts(), false);
+check('variants beyond the first page are fetched too', count($all) === 1 && count($all[0]['variants']) === 4 && $pagedCalls === 1 && $all[0]['truncated'] === false);
+try {
+    $bigClient->locationId();
+    check('missing read_locations explains the fix', false);
+} catch (RuntimeException $e) {
+    check('missing read_locations explains the fix', str_contains($e->getMessage(), 'Stock location ID') && str_contains($e->getMessage(), 'read_locations'));
+}
+HttpClient::$fake = null;
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);
