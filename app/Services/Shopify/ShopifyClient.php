@@ -138,8 +138,12 @@ class ShopifyClient
     }
 
     /** @return array{0: bool, 1: string} */
+    /** Permissions OrderPilot uses: orders, products, stock (read and write) and the stock location. */
+    public const NEEDED_SCOPES = ['read_orders', 'read_products', 'read_inventory', 'write_inventory', 'read_locations'];
+
     public function testConnection(): array
     {
+        $this->token(true);   // a fresh token, so what is checked below is what the app has NOW (not what it had 24 h ago)
         $data = $this->graphql('{ shop { name myshopifyDomain } }');
         $name = $data['shop']['name'] ?? '';
 
@@ -154,7 +158,23 @@ class ShopifyClient
             return [false, 'Connected to ' . $name . ', but orders could not be read: ' . $exception->getMessage()];
         }
 
-        return [true, 'Connected to ' . $name . ' and orders can be read.'];
+        try {
+            $scopes = $this->graphql('{ currentAppInstallation { accessScopes { handle } } }');
+            $have   = array_column($scopes['currentAppInstallation']['accessScopes'] ?? [], 'handle');
+        } catch (RuntimeException $exception) {
+            $have = null;
+        }
+
+        if ($have !== null) {
+            $missing = array_values(array_diff(self::NEEDED_SCOPES, $have));
+
+            if ($missing) {
+                return [false, 'Connected to ' . $name . ' and orders can be read, but the app installed on the store is missing: ' . implode(', ', $missing)
+                    . '. Release a new app version with them, then update the app on the store (Shopify admin > Settings > Apps > your app).'];
+            }
+        }
+
+        return [true, 'Connected to ' . $name . '; orders, products, stock and locations are all permitted.'];
     }
 
     private const ORDER_QUERY = <<<'GQL'

@@ -417,6 +417,11 @@ HttpClient::$fake = function (array $request) use (&$tokenCalls, &$throttled, &$
         return ['status' => 200, 'body' => json_encode(['data' => ['fulfillmentCreate' => ['fulfillment' => ['id' => 'f1'], 'userErrors' => []]]])];
     }
 
+    if (str_contains($query, 'currentAppInstallation')) {
+        $granted = $GLOBALS['scopesGranted'] ?? ShopifyClient::NEEDED_SCOPES;
+        return ['status' => 200, 'body' => json_encode(['data' => ['currentAppInstallation' => ['accessScopes' => array_map(fn ($h) => ['handle' => $h], $granted)]]])];
+    }
+
     return ['status' => 200, 'body' => json_encode(['data' => ['shop' => ['name' => 'Demo']]])];
 };
 
@@ -426,6 +431,10 @@ check('shopify token requested once and cached', $tokenCalls === 1 && !in_array(
 $result = SyncService::syncIntegration($db, $shopId);
 check('shopify token reused on next sync', $tokenCalls === 1);
 check('shopify connection test', (new ShopifyClient($shopId))->testConnection()[0] === true);
+$GLOBALS['scopesGranted'] = ['read_orders', 'read_products'];
+[$scopeOk, $scopeMsg] = (new ShopifyClient($shopId))->testConnection();
+check('connection test names the missing app permissions', $scopeOk === false && str_contains($scopeMsg, 'read_inventory') && str_contains($scopeMsg, 'write_inventory') && str_contains($scopeMsg, 'read_locations') && !str_contains($scopeMsg, 'read_orders,'), $scopeMsg);
+unset($GLOBALS['scopesGranted']);
 $shopOrder = $db->query("SELECT * FROM orders WHERE external_order_id = '{$shopId}:9001'")->fetch();
 $db->prepare("UPDATE orders SET status = 'shipped' WHERE id = ?")->execute([$shopOrder['id']]);
 $db->prepare("INSERT INTO shipments (order_id, awb_number) VALUES (?, 'AWB-S1')")->execute([$shopOrder['id']]);
