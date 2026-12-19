@@ -163,7 +163,7 @@ query ($after: String, $search: String) {
       customer { firstName lastName email phone }
       fulfillments(first: 10) { trackingInfo(first: 5) { company number url } }
       lineItems(first: 50) { edges { node {
-        title variantTitle sku quantity
+        title variantTitle sku quantity variant { legacyResourceId }
         originalUnitPriceSet { shopMoney { amount } }
       } } }
     } }
@@ -203,7 +203,7 @@ query ($after: String) {
       seo { title description }
       variants(first: 50) {
         pageInfo { hasNextPage }
-        edges { node { sku title price inventoryQuantity selectedOptions { name value } } }
+        edges { node { legacyResourceId sku title price inventoryQuantity inventoryItem { legacyResourceId } selectedOptions { name value } } }
       }
     } }
   }
@@ -261,6 +261,8 @@ GQL;
                 'colour' => mb_substr($colour, 0, 50),
                 'price'  => round((float) ($v['price'] ?? 0), 2),
                 'stock'  => max(0, (int) ($v['inventoryQuantity'] ?? 0)),
+                'shopify_variant_id' => (int) ($v['legacyResourceId'] ?? 0),
+                'shopify_item_id'    => (int) ($v['inventoryItem']['legacyResourceId'] ?? 0),
             ];
         }
 
@@ -295,6 +297,7 @@ GQL;
             $items[] = [
                 'title'      => trim($line['title'] . (!empty($line['variantTitle']) && $line['variantTitle'] !== 'Default Title' ? ' - ' . $line['variantTitle'] : '')),
                 'sku'        => trim((string) ($line['sku'] ?? '')),
+                'variant_id' => (int) ($line['variant']['legacyResourceId'] ?? 0),
                 'quantity'   => (int) $line['quantity'],
                 'unit_price' => $price,
             ];

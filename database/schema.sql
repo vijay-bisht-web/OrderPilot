@@ -38,6 +38,8 @@ CREATE TABLE product_variants (
     id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     product_id INT UNSIGNED NOT NULL,
     sku        VARCHAR(100) NOT NULL UNIQUE,
+    shopify_variant_id BIGINT UNSIGNED NULL,
+    shopify_item_id    BIGINT UNSIGNED NULL,
     size       VARCHAR(50) NULL,
     colour     VARCHAR(50) NULL,
     price      DECIMAL(10,2) NOT NULL,
@@ -46,6 +48,7 @@ CREATE TABLE product_variants (
     weight_grams INT UNSIGNED NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_variants_stock (stock),
+    INDEX idx_variants_shopify (shopify_variant_id),
     FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE orders (

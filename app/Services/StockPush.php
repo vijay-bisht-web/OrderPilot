@@ -143,7 +143,7 @@ class StockPush
             }
 
             $rows = $db->query(
-                'SELECT q.id, q.variant_id, q.delta, v.sku FROM stock_push q LEFT JOIN product_variants v ON v.id = q.variant_id
+                'SELECT q.id, q.variant_id, q.delta, v.sku, v.shopify_item_id FROM stock_push q LEFT JOIN product_variants v ON v.id = q.variant_id
                  WHERE q.pushed_at IS NULL AND q.attempts < ' . self::MAX_ATTEMPTS . ' ORDER BY q.id LIMIT 2000'
             )->fetchAll();
 
@@ -156,6 +156,7 @@ class StockPush
             foreach ($rows as $row) {
                 $groups[(int) $row['variant_id']]['ids'][] = (int) $row['id'];
                 $groups[(int) $row['variant_id']]['sku']   = $row['sku'];
+                $groups[(int) $row['variant_id']]['item']  = $row['shopify_item_id'] ? 'gid://shopify/InventoryItem/' . (int) $row['shopify_item_id'] : null;
                 $groups[(int) $row['variant_id']]['delta'] = ($groups[(int) $row['variant_id']]['delta'] ?? 0) + (int) $row['delta'];
             }
 
@@ -187,7 +188,7 @@ class StockPush
 
             try {
                 $location = $client->locationId();
-                $items    = $client->inventoryItemIdsBySku(array_column($todo, 'sku'));
+                $items    = $client->inventoryItemIdsBySku(array_column(array_filter($todo, fn ($g) => $g['item'] === null), 'sku'));
             } catch (Throwable $exception) {
                 foreach ($todo as $group) {
                     $mark($group['ids'], $exception->getMessage());
@@ -199,7 +200,7 @@ class StockPush
 
             $changes = [];
             foreach ($todo as $variantId => $group) {
-                $item = $items[strtolower($group['sku'])] ?? null;
+                $item = $group['item'] ?? ($items[strtolower($group['sku'])] ?? null);
 
                 if ($item === null) {
                     $mark($group['ids'], 'SKU ' . $group['sku'] . ' was not found in Shopify.');

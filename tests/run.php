@@ -764,5 +764,72 @@ $db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
 $db->exec('DELETE FROM stock_push');
 StockPush::reset();
 
+
+// ---------------------------------------------------------------- Variants matched by Shopify ID (no SKU needed)
+
+$db->exec("DELETE FROM stock_push");
+$idNode = ['title' => 'Cozy Romper', 'handle' => 'cozy-romper', 'description' => '', 'status' => 'ACTIVE', 'seo' => [],
+    'variants' => ['pageInfo' => ['hasNextPage' => false], 'edges' => [
+        ['node' => ['legacyResourceId' => '9001', 'sku' => '', 'price' => '499.00', 'inventoryQuantity' => 0, 'inventoryItem' => ['legacyResourceId' => '7001'], 'selectedOptions' => [['name' => 'Color', 'value' => 'Maroon'], ['name' => 'Size', 'value' => '0-3M']]]],
+        ['node' => ['legacyResourceId' => '9002', 'sku' => '', 'price' => '499.00', 'inventoryQuantity' => 6, 'inventoryItem' => ['legacyResourceId' => '7002'], 'selectedOptions' => [['name' => 'Color', 'value' => 'Maroon'], ['name' => 'Size', 'value' => '3-6M']]]],
+        ['node' => ['legacyResourceId' => '9003', 'sku' => 'DUP-1', 'price' => '499.00', 'inventoryQuantity' => 2, 'inventoryItem' => ['legacyResourceId' => '7003'], 'selectedOptions' => [['name' => 'Size', 'value' => 'A']]]],
+        ['node' => ['legacyResourceId' => '9004', 'sku' => 'DUP-1', 'price' => '499.00', 'inventoryQuantity' => 3, 'inventoryItem' => ['legacyResourceId' => '7004'], 'selectedOptions' => [['name' => 'Size', 'value' => 'B']]]],
+    ]]];
+$idp = ShopifyClient::normaliseProduct($idNode);
+check('normaliser keeps Shopify variant and stock item IDs', $idp['variants'][0]['shopify_variant_id'] === 9001 && $idp['variants'][0]['shopify_item_id'] === 7001);
+$ir = ProductImporter::fromStore($db, [$idp], false);
+check('no-SKU variants are imported (no longer skipped)', $ir['created'] === 4 && $ir['skipped'] === 0 && $ir['placeholder'] === 2 && $ir['shared'] === 1, json_encode($ir));
+check('no-SKU variant got SHOP-<id> and its IDs', scalar("SELECT shopify_item_id FROM product_variants WHERE sku = 'SHOP-9001'") == 7001 && (int) scalar("SELECT stock FROM product_variants WHERE sku = 'SHOP-9002'") === 6);
+check('shared SKU: first keeps it, second gets -<id>', scalar("SELECT shopify_variant_id FROM product_variants WHERE sku = 'DUP-1'") == 9003 && scalar("SELECT shopify_variant_id FROM product_variants WHERE sku = 'DUP-1-9004'") == 9004);
+check('all four variants sit under one product', (int) scalar("SELECT COUNT(DISTINCT product_id) FROM product_variants WHERE shopify_variant_id IN (9001,9002,9003,9004)") === 1);
+$ir2 = ProductImporter::fromStore($db, [$idp], false);
+check('importing again creates nothing new', $ir2['created'] === 0 && $ir2['unchanged'] === 4 && (int) scalar("SELECT COUNT(*) FROM product_variants WHERE shopify_variant_id IN (9001,9002,9003,9004)") === 4, json_encode($ir2));
+
+// the SKU gets added in Shopify later: same variant, placeholder replaced
+$idNode['variants']['edges'][0]['node']['sku'] = 'MAROON-0-3M';
+ProductImporter::fromStore($db, [ShopifyClient::normaliseProduct($idNode)], false);
+check('a SKU added later replaces the SHOP- code, no duplicate', (int) scalar("SELECT COUNT(*) FROM product_variants WHERE shopify_variant_id = 9001") === 1 && scalar("SELECT sku FROM product_variants WHERE shopify_variant_id = 9001") === 'MAROON-0-3M');
+
+// an existing variant (found by SKU) is linked, not duplicated
+$db->exec("INSERT INTO products (name) VALUES ('Old')");
+$oldP = (int) $db->lastInsertId();
+$db->prepare("INSERT INTO product_variants (product_id, sku, price, stock) VALUES (?, 'LEGACY-1', 100, 4)")->execute([$oldP]);
+$linkNode = ['title' => 'Old', 'handle' => '', 'status' => 'ACTIVE', 'variants' => ['pageInfo' => ['hasNextPage' => false], 'edges' => [['node' => ['legacyResourceId' => '9100', 'sku' => 'LEGACY-1', 'price' => '100', 'inventoryQuantity' => 4, 'inventoryItem' => ['legacyResourceId' => '7100'], 'selectedOptions' => []]]]]];
+ProductImporter::fromStore($db, [ShopifyClient::normaliseProduct($linkNode)], false);
+check('an existing SKU gets linked to its Shopify ID', (int) scalar("SELECT COUNT(*) FROM product_variants WHERE sku = 'LEGACY-1'") === 1 && scalar("SELECT shopify_item_id FROM product_variants WHERE sku = 'LEGACY-1'") == 7100);
+
+// orders: a line without a SKU lands on the right variant by ID
+$lineVariant = new ReflectionMethod('OrderImporter', 'variant');
+$m1 = $lineVariant->invoke(null, $db, ['title' => 'Cozy Romper - Maroon / 3-6M', 'sku' => '', 'variant_id' => 9002, 'unit_price' => 499.0, 'quantity' => 1], 1);
+check('order line with no SKU matches the variant by Shopify ID', $m1['sku'] === 'SHOP-9002' && $m1['created'] === false);
+$m2 = $lineVariant->invoke(null, $db, ['title' => 'Brand new thing', 'sku' => '', 'variant_id' => 9555, 'unit_price' => 50.0, 'quantity' => 1], 1);
+$m3 = $lineVariant->invoke(null, $db, ['title' => 'Brand new thing', 'sku' => '', 'variant_id' => 9555, 'unit_price' => 50.0, 'quantity' => 1], 1);
+check('unknown no-SKU line creates one SHOP- variant, reused next time', $m2['sku'] === 'SHOP-9555' && $m3['id'] === $m2['id']);
+$m4 = $lineVariant->invoke(null, $db, ['title' => 'x', 'sku' => 'LEGACY-1', 'variant_id' => 9100, 'unit_price' => 1.0, 'quantity' => 1], 1);
+check('order line with SKU and ID matches the linked variant', $m4['sku'] === 'LEGACY-1');
+
+// stock push uses the stored stock item ID: no SKU lookup needed, works for SHOP- variants
+$db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
+$cfg2 = $shopConfig + ['location_id' => '5', 'push_stock' => 'on', 'token' => 'shpat_abc', 'token_expires_at' => time() + 5000];
+$db->prepare("INSERT INTO integrations (provider, label, config_encrypted) VALUES ('shopify', 'Push2', ?)")->execute([Crypto::encrypt(json_encode($cfg2))]);
+StockPush::reset();
+$vid2 = (int) scalar("SELECT id FROM product_variants WHERE sku = 'SHOP-9002'");
+$db->beginTransaction();
+InventoryService::adjust($db, $vid2, 20, 'manual');
+$db->commit();
+$lookups = 0; $adj = null;
+HttpClient::$fake = function (array $request) use (&$lookups, &$adj) {
+    $body = json_decode($request['body'], true); $query = $body['query'] ?? '';
+    if (str_contains($query, 'productVariants(')) { $lookups++; }
+    if (str_contains($query, 'inventoryAdjustQuantities')) { $adj = $body['variables']['input']['changes']; return ['status' => 200, 'body' => json_encode(['data' => ['inventoryAdjustQuantities' => ['userErrors' => []]]])]; }
+    return ['status' => 200, 'body' => json_encode(['data' => []])];
+};
+$pr = StockPush::flush($db);
+check('stock of a no-SKU variant is sent by its stock item ID, without a SKU search', $lookups === 0 && ($adj[0]['inventoryItemId'] ?? '') === 'gid://shopify/InventoryItem/7002' && $adj[0]['delta'] === 20 && $pr['sent'] === 1, json_encode($pr));
+HttpClient::$fake = null;
+$db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
+$db->exec('DELETE FROM stock_push');
+StockPush::reset();
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

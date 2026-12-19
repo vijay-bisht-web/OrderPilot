@@ -198,16 +198,30 @@ class OrderImporter
     private static function variant(PDO $db, array $item, int $integrationId): array
     {
         $sku = $item['sku'];
+        $vid = (int) ($item['variant_id'] ?? 0);
+
+        if ($vid) {   // the store's own variant ID is the surest match, and the only one for variants without a SKU
+            $byId = $db->prepare('SELECT id, sku FROM product_variants WHERE shopify_variant_id = ? LIMIT 1');
+            $byId->execute([$vid]);
+
+            if ($row = $byId->fetch()) {
+                return ['id' => (int) $row['id'], 'sku' => $row['sku'], 'created' => false];
+            }
+        }
 
         if ($sku !== '') {
-            $find = $db->prepare('SELECT id, sku FROM product_variants WHERE sku = ?');
+            $find = $db->prepare('SELECT id, sku, shopify_variant_id FROM product_variants WHERE sku = ?');
             $find->execute([$sku]);
 
             if ($row = $find->fetch()) {
+                if ($vid && $row['shopify_variant_id'] === null) {
+                    $db->prepare('UPDATE product_variants SET shopify_variant_id = ? WHERE id = ?')->execute([$vid, $row['id']]);
+                }
+
                 return ['id' => (int) $row['id'], 'sku' => $row['sku'], 'created' => false];
             }
         } else {
-            $sku = 'AUTO-' . $integrationId . '-' . substr(md5($item['title']), 0, 10);
+            $sku = $vid ? 'SHOP-' . $vid : 'AUTO-' . $integrationId . '-' . substr(md5($item['title']), 0, 10);
 
             $find = $db->prepare('SELECT id, sku FROM product_variants WHERE sku = ?');
             $find->execute([$sku]);
@@ -221,8 +235,8 @@ class OrderImporter
            ->execute([mb_substr($item['title'], 0, 200), 'Created automatically from a store order. Check the SKU, price and GST.']);
         $productId = (int) $db->lastInsertId();
 
-        $db->prepare('INSERT INTO product_variants (product_id, sku, price, stock) VALUES (?, ?, ?, 0)')
-           ->execute([$productId, mb_substr($sku, 0, 100), $item['unit_price']]);
+        $db->prepare('INSERT INTO product_variants (product_id, sku, shopify_variant_id, price, stock) VALUES (?, ?, ?, ?, 0)')
+           ->execute([$productId, mb_substr($sku, 0, 100), $vid ?: null, $item['unit_price']]);
 
         return ['id' => (int) $db->lastInsertId(), 'sku' => mb_substr($sku, 0, 100), 'created' => true];
     }

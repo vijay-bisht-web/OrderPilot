@@ -229,3 +229,12 @@ When Shopify is connected, stock you add or remove in OrderPilot is sent to Shop
 * **Settings > Shopify:** "Send stock changes to Shopify" (Yes/No) and, only if you have several locations, "Stock location ID".
 * **Match is by SKU.** A SKU missing in Shopify, or used twice there, is reported and not sent.
 * Database: run `database/migrations/006_stock_push.sql` once (phpMyAdmin > Import).
+
+## Variants without a SKU (matched by Shopify ID)
+
+Many stores have variants with no SKU. OrderPilot now remembers each variant's **Shopify ID** (and its stock item ID), so these variants are imported too, shown with the code `SHOP-<id>`. The ID is also used to match order lines and to send stock changes to Shopify, so no SKU is needed for any of it.
+
+* **Import from Shopify** matches by ID first, then by SKU. An existing SKU is linked, not duplicated.
+* If a SKU is added in Shopify later, the next import replaces the `SHOP-...` code with it (same variant, history kept).
+* If two Shopify variants share one SKU, the first keeps it and the second gets `<SKU>-<id>`.
+* Database: run `database/migrations/007_shopify_variant_ids.sql` once (phpMyAdmin: open the `orderpilot` database, then Import).
