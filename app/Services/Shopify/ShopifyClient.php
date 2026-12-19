@@ -447,7 +447,7 @@ GQL;
             $data = $this->graphql('query { locations(first: 10) { edges { node { id name isActive } } } }');
         } catch (RuntimeException $exception) {
             if (stripos($exception->getMessage(), 'access denied') !== false) {
-                throw new RuntimeException('The Shopify app may not read locations. Easiest fix: in OrderPilot Settings > Shopify, type your Stock location ID (Shopify admin > Settings > Locations > open the location > the number in the address bar). Or add the read_locations scope to the app, release a new version and update the app on the store.');
+                throw new RuntimeException('Shopify blocks reading locations (read_locations). Fix: type the Stock location ID in Settings > Shopify, or release the app with that scope and update it on the store.');
             }
 
             throw $exception;
