@@ -332,6 +332,102 @@ class InventoryController
         ]);
     }
 
+    // ---- Stock history page ---------------------------------------------------------------------------
+
+    private const LOG_KINDS = [
+        'mine'   => ['Changed in OrderPilot (edits, bulk, CSV, undo)', ['manual', 'bulk', 'import', 'undo']],
+        'orders' => ['Orders (placed, cancelled, returned)', ['order', 'restock']],
+        'shopify' => ['Coming from Shopify (sync, product copy)', ['sync', 'shopify']],
+        'all'    => ['Everything', []],
+    ];
+
+    /** @return array{0: string, 1: array, 2: array} filters, WHERE text and its values */
+    private function logFilters(array $src): array
+    {
+        $date = static fn ($v) => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $v) && strtotime((string) $v) ? (string) $v : '';
+        $kind = isset(self::LOG_KINDS[$src['kind'] ?? '']) ? $src['kind'] : 'mine';
+        $dir  = in_array($src['dir'] ?? '', ['added', 'removed'], true) ? $src['dir'] : '';
+        $fresh = !isset($src['kind']) && !isset($src['from']);   // first visit: last 30 days; after that exactly what the form says
+        $from = $fresh ? date('Y-m-d', strtotime('-29 days')) : $date($src['from'] ?? '');
+        $to   = $date($src['to'] ?? '');
+        $q    = mb_substr(trim((string) ($src['q'] ?? '')), 0, 100);
+        $f    = compact('kind', 'dir', 'from', 'to', 'q');
+
+        $parts = ['1 = 1'];
+        $args  = [];
+
+        $reasons = self::LOG_KINDS[$kind][1];
+        if ($reasons) {
+            $parts[] = 'm.reason IN (' . implode(',', array_fill(0, count($reasons), '?')) . ')';
+            array_push($args, ...$reasons);
+        }
+        if ($dir === 'added') {
+            $parts[] = 'm.change_qty > 0';
+        } elseif ($dir === 'removed') {
+            $parts[] = 'm.change_qty < 0';
+        }
+        if ($from !== '') {
+            $parts[] = 'm.created_at >= ?';
+            $args[]  = $from . ' 00:00:00';
+        }
+        if ($to !== '') {
+            $parts[] = 'm.created_at < ?';
+            $args[]  = date('Y-m-d', strtotime($to . ' +1 day')) . ' 00:00:00';
+        }
+        if ($q !== '') {
+            $like    = '%' . addcslashes($q, '%_\\') . '%';
+            $parts[] = '(p.name LIKE ? OR v.sku LIKE ? OR v.colour LIKE ? OR v.size LIKE ? OR m.note LIKE ?)';
+            array_push($args, $like, $like, $like, $like, $like);
+        }
+
+        return [$f, implode(' AND ', $parts), $args];
+    }
+
+    private const LOG_FROM = 'FROM stock_movements m
+        JOIN product_variants v ON v.id = m.variant_id JOIN products p ON p.id = v.product_id
+        LEFT JOIN admins a ON a.id = m.admin_id LEFT JOIN orders o ON o.id = m.order_id';
+
+    /** Every stock change: when, which product and variant, how many, by whom. Default: what was changed in OrderPilot in the last 30 days. */
+    public function log(): void
+    {
+        [$f, $where, $args] = $this->logFilters($_GET);
+        $db = getConnection();
+
+        $sum = $db->prepare("SELECT COUNT(*) n, COALESCE(SUM(GREATEST(m.change_qty, 0)), 0) added, COALESCE(SUM(LEAST(m.change_qty, 0)), 0) removed, COUNT(DISTINCT m.variant_id) variants " . self::LOG_FROM . " WHERE $where");
+        $sum->execute($args);
+        $sum = $sum->fetch();
+
+        [$page, $offset, $pages] = paginate((int) $sum['n'], 50);
+
+        $rows = $db->prepare(
+            "SELECT m.created_at, m.change_qty, m.stock_after, m.reason, m.note, m.undone, p.id AS product_id, p.name AS product, v.sku, v.size, v.colour,
+                    a.name AS admin, o.order_number " . self::LOG_FROM . " WHERE $where ORDER BY m.id DESC LIMIT 50 OFFSET $offset"
+        );
+        $rows->execute($args);
+
+        view('inventory_log', ['f' => $f, 'sum' => $sum, 'rows' => $rows->fetchAll(), 'page' => $page, 'pages' => $pages, 'kinds' => self::LOG_KINDS]);
+    }
+
+    public function logExport(): void
+    {
+        [, $where, $args] = $this->logFilters($_GET);
+        logActivity('export', 'inventory_history');
+
+        $stmt = getConnection()->prepare(
+            "SELECT m.created_at, p.name, v.sku, v.colour, v.size, m.change_qty, m.stock_after, m.reason, m.note, a.name, o.order_number, m.undone "
+            . self::LOG_FROM . " WHERE $where ORDER BY m.id DESC LIMIT 100000"
+        );
+        $stmt->execute($args);
+
+        $rows = (function () use ($stmt) {
+            while ($r = $stmt->fetch(PDO::FETCH_NUM)) {
+                yield [$r[0], $r[1], $r[2], $r[3], $r[4], $r[5], $r[6], InventoryService::REASONS[$r[7]] ?? $r[7], $r[8], $r[9], $r[10], $r[11] ? 'Yes' : ''];
+            }
+        })();
+
+        csvDownload('stock-history-' . date('Y-m-d') . '.csv', ['Date and time', 'Product', 'SKU', 'Colour', 'Size', 'Change', 'Stock after', 'Source', 'Note', 'Changed by', 'Order', 'Undone'], $rows);
+    }
+
     /** Downloads the rows matching the current filter. */
     public function export(): void
     {

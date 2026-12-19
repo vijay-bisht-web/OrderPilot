@@ -30,6 +30,7 @@ $exportQs = queryWith(['page' => null]);
             </form>
         <?php endif; ?>
         <a href="/import/template?type=inventory" class="btn btn-outline-secondary btn-sm">Template</a>
+        <a href="/inventory/log" class="btn btn-outline-secondary btn-sm"><?= icon('history', 16) ?> Stock history</a>
         <a href="/inventory/export<?= e($exportQs) ?>" class="btn btn-outline-success btn-sm">Export CSV</a>
         <a href="/products" class="btn btn-primary btn-sm"><?= icon('package', 16) ?> Products</a>
     </div>

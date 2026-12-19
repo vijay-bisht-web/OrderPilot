@@ -49,6 +49,8 @@ $page('GET', '/products/seo-export', 'ProductController', 'seoExport');
 $page('GET', '/inventory', 'InventoryController', 'index');
 $page('GET', '/inventory/export', 'InventoryController', 'export');
 $page('GET', '/inventory/history', 'InventoryController', 'history');
+$page('GET', '/inventory/log', 'InventoryController', 'log');
+$page('GET', '/inventory/log/export', 'InventoryController', 'logExport');
 $page('POST', '/inventory/save', 'InventoryController', 'save');
 $page('POST', '/inventory/shopify-import', 'InventoryController', 'shopifyImport');
 $page('POST', '/inventory/shopify-push', 'InventoryController', 'shopifyPush');

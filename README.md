@@ -238,3 +238,8 @@ Many stores have variants with no SKU. OrderPilot now remembers each variant's *
 * If a SKU is added in Shopify later, the next import replaces the `SHOP-...` code with it (same variant, history kept).
 * If two Shopify variants share one SKU, the first keeps it and the second gets `<SKU>-<id>`.
 * Database: run `database/migrations/007_shopify_variant_ids.sql` once (phpMyAdmin: open the `orderpilot` database, then Import).
+
+## Stock history page
+
+Inventory > **Stock history** lists every stock change: date and time, product, variant (SKU, colour, size), how many were added or removed, the stock after, the source (edited in Inventory, bulk, CSV import, order, Shopify sync...), the note and who did it. By default it shows what was changed in OrderPilot in the last 30 days. Filters: which kind of change, only added / only removed, date range and search. The tiles total units added, removed and net for the current filter, and **Export CSV** downloads the same rows.
+
