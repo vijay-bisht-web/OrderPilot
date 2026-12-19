@@ -110,21 +110,74 @@ $exportQs = queryWith(['page' => null]);
     <button type="button" class="btn btn-link btn-sm p-0" id="selectAllMatching">Select all <?= number_format($total) ?> matching this filter</button>
 </div>
 
+<?php $open = $q !== '' || $status !== '';   // a search or filter opens everything; otherwise products start closed ?>
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+    <div class="text-muted small">Open a product to see its colours, then a colour to see its sizes.</div>
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="grpAll" data-open="<?= $open ? '1' : '0' ?>"><?= $open ? 'Collapse all' : 'Expand all' ?></button>
+</div>
 <div class="card inv-card">
 <table class="table inv-table align-middle mb-0" id="invTable" data-low="<?= $lowAt ?>">
     <thead><tr>
         <th class="sel"><input type="checkbox" class="form-check-input" id="checkAll" aria-label="Select all rows on this page"></th>
-        <th>Product</th><th class="col-price">Price</th><th>Status</th><th class="text-center">Stock</th><th></th>
+        <th>Product / size</th><th class="col-price">Price</th><th>Status</th><th class="text-center">Stock</th><th></th>
     </tr></thead>
     <tbody>
-    <?php foreach ($rows as $row): ?>
+    <?php
+    foreach ($groups as $pid => $g):
+        $all = array_merge(...array_values($g['colours']));
+        $sum = 0; $attention = 0;
+        foreach ($all as $v) { $sum += max(0, (int) $v['stock']); $attention += InventoryService::status((int) $v['stock']) === 'in' ? 0 : 1; }
+        $colourCount = count(array_filter(array_keys($g['colours']), fn ($c) => $c !== ''));
+        $hasColours  = $colourCount > 0;
+    ?>
+        <tr class="grp grp-product <?= $open ? 'open' : '' ?>" data-p="<?= (int) $pid ?>">
+            <td class="sel"><input type="checkbox" class="form-check-input grp-check" aria-label="Select every variant of <?= e($g['name']) ?>"></td>
+            <td colspan="5">
+                <div class="grp-line">
+                    <button type="button" class="grp-toggle" aria-expanded="<?= $open ? 'true' : 'false' ?>">
+                        <span class="caret"><?= icon('chevron', 14) ?></span>
+                        <span class="grp-name"><?= e($g['name']) ?></span>
+                    </button>
+                    <?php if (!$g['is_active']): ?><span class="badge text-bg-secondary">Hidden</span><?php endif; ?>
+                    <span class="grp-meta"><?= $hasColours ? $colourCount . ' colour' . ($colourCount === 1 ? '' : 's') . ', ' : '' ?><?= count($all) ?> variant<?= count($all) === 1 ? '' : 's' ?></span>
+                    <span class="grp-end">
+                        <span class="grp-flag <?= $attention ? 'warn' : 'ok' ?>"><?= $attention ? $attention . ' low or out' : 'all in stock' ?></span>
+                        <span class="grp-total">Total <b class="tnum"><?= number_format($sum) ?></b></span>
+                        <a class="icon-btn" href="/products/variants?id=<?= (int) $pid ?>" title="Open product" aria-label="Open <?= e($g['name']) ?>"><?= icon('package', 16) ?></a>
+                    </span>
+                </div>
+            </td>
+        </tr>
+        <?php foreach ($g['colours'] as $colour => $variants):
+            $cid = $pid . '-' . md5((string) $colour);
+            if ($colour !== ''):
+                $csum = 0; $cattn = 0;
+                foreach ($variants as $v) { $csum += max(0, (int) $v['stock']); $cattn += InventoryService::status((int) $v['stock']) === 'in' ? 0 : 1; }
+        ?>
+        <tr class="grp grp-colour <?= $open ? 'open' : 'grp-hide' ?>" data-p="<?= (int) $pid ?>" data-c="<?= e($cid) ?>">
+            <td class="sel"></td>
+            <td colspan="5">
+                <div class="grp-line">
+                    <button type="button" class="grp-toggle" aria-expanded="<?= $open ? 'true' : 'false' ?>">
+                        <span class="caret"><?= icon('chevron', 14) ?></span>
+                        <span class="grp-name"><?= e($colour) ?></span>
+                    </button>
+                    <span class="grp-meta"><?= count($variants) ?> size<?= count($variants) === 1 ? '' : 's' ?></span>
+                    <span class="grp-end">
+                        <span class="grp-flag <?= $cattn ? 'warn' : 'ok' ?>"><?= $cattn ? $cattn . ' low or out' : 'all in stock' ?></span>
+                        <span class="grp-total">Total <b class="tnum"><?= number_format($csum) ?></b></span>
+                    </span>
+                </div>
+            </td>
+        </tr>
+        <?php endif; ?>
+        <?php foreach ($variants as $row): ?>
         <?php $state = InventoryService::status((int) $row['stock']); ?>
-        <tr class="inv-row" data-id="<?= (int) $row['id'] ?>" data-orig="<?= (int) $row['stock'] ?>">
+        <tr class="inv-row <?= $open ? '' : 'grp-hide' ?>" data-id="<?= (int) $row['id'] ?>" data-orig="<?= (int) $row['stock'] ?>" data-p="<?= (int) $pid ?>"<?= $colour !== '' ? ' data-c="' . e($cid) . '"' : '' ?>>
             <td class="sel"><input type="checkbox" class="form-check-input row-check" value="<?= (int) $row['id'] ?>" aria-label="Select <?= e($row['sku']) ?>"></td>
-            <td>
-                <a class="fw-semibold" href="/products/variants?id=<?= (int) $row['product_id'] ?>"><?= e($row['product_name']) ?></a>
-                <?php if (!$row['is_active']): ?><span class="badge text-bg-secondary ms-1">Hidden</span><?php endif; ?>
-                <div class="small text-muted"><code><?= e($row['sku']) ?></code><?= $row['size'] ? ' · ' . e($row['size']) : '' ?><?= $row['colour'] ? ' · ' . e($row['colour']) : '' ?></div>
+            <td class="var-cell">
+                <span class="fw-semibold"><?= $row['size'] !== '' && $row['size'] !== null ? e($row['size']) : ($colour === '' ? 'Default' : e($row['sku'])) ?></span>
+                <div class="small text-muted"><code><?= e($row['sku']) ?></code></div>
             </td>
             <td class="tnum col-price"><?= e(money($row['price'])) ?></td>
             <td><span class="stock-badge <?= $state ?>"><?= e($statusLabel[$state]) ?></span></td>
@@ -138,6 +191,8 @@ $exportQs = queryWith(['page' => null]);
             </td>
             <td class="text-end"><button type="button" class="icon-btn hist" data-history="<?= (int) $row['id'] ?>" title="Stock history" aria-label="Stock history of <?= e($row['sku']) ?>"><?= icon('history', 18) ?></button></td>
         </tr>
+        <?php endforeach; ?>
+        <?php endforeach; ?>
     <?php endforeach; ?>
     <?php if (!$rows): ?>
         <tr><td colspan="6" class="text-center text-muted py-5">
@@ -149,7 +204,7 @@ $exportQs = queryWith(['page' => null]);
 </div>
 
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
-    <div class="text-muted small">Showing <?= count($rows) ?> of <?= number_format($total) ?></div>
+    <div class="text-muted small">Showing <?= count($groups) ?> of <?= number_format($productTotal) ?> product<?= $productTotal === 1 ? '' : 's' ?> (<?= number_format($total) ?> variant<?= $total === 1 ? '' : 's' ?>)</div>
     <?php require __DIR__ . '/partials/numbered_pager.php'; ?>
 </div>
 

@@ -18,19 +18,39 @@ class InventoryController
         [$status, $q, $sort, $per] = $this->readFilters($_GET);
         [$where, $args] = $this->where($status, $q);
 
-        $count = $db->prepare("SELECT COUNT(*) FROM product_variants v JOIN products p ON p.id = v.product_id WHERE $where");
+        // matching variants (for "select all matching") and matching products (the page is made of whole products)
+        $count = $db->prepare("SELECT COUNT(*), COUNT(DISTINCT p.id) FROM product_variants v JOIN products p ON p.id = v.product_id WHERE $where");
         $count->execute($args);
-        $total = (int) $count->fetchColumn();
+        [$total, $productTotal] = array_map('intval', $count->fetch(PDO::FETCH_NUM));
 
-        [$page, $offset, $pages] = paginate($total, $per);
+        [$page, $offset, $pages] = paginate($productTotal, $per);
 
-        $rows = $db->prepare(
-            "SELECT v.id, v.sku, v.size, v.colour, v.price, v.stock, p.id AS product_id, p.name AS product_name, p.is_active
-             FROM product_variants v JOIN products p ON p.id = v.product_id
-             WHERE $where ORDER BY " . $this->orderBy($sort) . " LIMIT $per OFFSET $offset"
+        $ids = $db->prepare(
+            "SELECT p.id FROM products p JOIN product_variants v ON v.product_id = p.id
+             WHERE $where GROUP BY p.id ORDER BY " . $this->groupOrder($sort) . " LIMIT $per OFFSET $offset"
         );
-        $rows->execute($args);
-        $rows = $rows->fetchAll();
+        $ids->execute($args);
+        $ids = array_map('intval', $ids->fetchAll(PDO::FETCH_COLUMN));
+
+        $rows = [];
+        if ($ids) {
+            $in   = implode(',', $ids);
+            $rows = $db->prepare(
+                "SELECT v.id, v.sku, v.size, v.colour, v.price, v.stock, p.id AS product_id, p.name AS product_name, p.is_active
+                 FROM product_variants v JOIN products p ON p.id = v.product_id
+                 WHERE $where AND p.id IN ($in) ORDER BY FIELD(p.id, $in), v.colour, v.id"
+            );
+            $rows->execute($args);
+            $rows = $rows->fetchAll();
+        }
+
+        // product -> colour -> variants, in page order
+        $groups = [];
+        foreach ($rows as $row) {
+            $groups[$row['product_id']]['name']      = $row['product_name'];
+            $groups[$row['product_id']]['is_active'] = $row['is_active'];
+            $groups[$row['product_id']]['colours'][(string) $row['colour']][] = $row;
+        }
 
         $summary = InventoryService::summary($db);
 
@@ -41,7 +61,7 @@ class InventoryController
         }
 
         view('inventory', [
-            'rows' => $rows, 'summary' => $summary, 'total' => $total, 'page' => $page, 'pages' => $pages,
+            'rows' => $rows, 'groups' => $groups, 'productTotal' => $productTotal, 'summary' => $summary, 'total' => $total, 'page' => $page, 'pages' => $pages,
             'per' => $per, 'status' => $status, 'q' => $q, 'sort' => $sort, 'undo' => $undo,
             'lowAt' => InventoryService::lowAt(), 'perOptions' => self::PER_PAGE,
         ]);
@@ -371,6 +391,18 @@ class InventoryController
         }
 
         return [implode(' AND ', $parts), $args];
+    }
+
+    /** Order of whole products on the page (one row per product, so the sort uses the product's variants together). */
+    private function groupOrder(string $sort): string
+    {
+        return match ($sort) {
+            'stock_asc'  => 'MIN(v.stock) ASC, p.name, p.id',
+            'stock_desc' => 'SUM(GREATEST(v.stock, 0)) DESC, p.name, p.id',
+            'value'      => 'SUM(GREATEST(v.stock, 0) * v.price) DESC, p.name, p.id',
+            'recent'     => 'MAX(v.id) DESC, p.id',
+            default      => 'p.name, p.id',
+        };
     }
 
     private function orderBy(string $sort): string

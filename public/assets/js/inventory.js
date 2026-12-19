@@ -213,5 +213,52 @@
             .catch(function () { document.getElementById('historySub').textContent = 'Could not load the history. Refresh and try again.'; });
     });
 
+    // ---- product / colour groups ---------------------------------------------------------------------
+    var openP = {}, openC = {};
+    Array.prototype.forEach.call(table.querySelectorAll('tr.grp-product'), function (r) { if (r.classList.contains('open')) { openP[r.getAttribute('data-p')] = true; } });
+    Array.prototype.forEach.call(table.querySelectorAll('tr.grp-colour'), function (r) { if (r.classList.contains('open')) { openC[r.getAttribute('data-c')] = true; } });
+
+    function applyGroups() {
+        Array.prototype.forEach.call(table.querySelectorAll('tr.grp, tr.inv-row'), function (r) {
+            var p = r.getAttribute('data-p'), c = r.getAttribute('data-c');
+            var show = !!openP[p] && (r.classList.contains('grp-product') || !c || r.classList.contains('grp-colour') || !!openC[c]);
+            if (r.classList.contains('grp-product')) { show = true; }
+            r.classList.toggle('grp-hide', !show);
+            if (r.classList.contains('grp-product')) { r.classList.toggle('open', !!openP[p]); r.querySelector('.grp-toggle').setAttribute('aria-expanded', openP[p] ? 'true' : 'false'); }
+            if (r.classList.contains('grp-colour')) { r.classList.toggle('open', !!openC[c]); r.querySelector('.grp-toggle').setAttribute('aria-expanded', openC[c] ? 'true' : 'false'); }
+        });
+    }
+    table.addEventListener('click', function (e) {
+        var t = e.target.closest('.grp-toggle');
+        if (!t) { return; }
+        var r = t.closest('tr'), p = r.getAttribute('data-p'), c = r.getAttribute('data-c');
+        if (c) { openC[c] = !openC[c]; } else {
+            openP[p] = !openP[p];
+            if (openP[p]) {   // opening a product also opens its colours, so sizes are one click away
+                Array.prototype.forEach.call(table.querySelectorAll('tr.grp-colour[data-p="' + p + '"]'), function (cr) { openC[cr.getAttribute('data-c')] = true; });
+            }
+        }
+        applyGroups();
+    });
+    var grpAll = document.getElementById('grpAll');
+    if (grpAll) {
+        grpAll.addEventListener('click', function () {
+            var open = grpAll.getAttribute('data-open') !== '1';
+            Array.prototype.forEach.call(table.querySelectorAll('tr.grp-product'), function (r) { openP[r.getAttribute('data-p')] = open; });
+            Array.prototype.forEach.call(table.querySelectorAll('tr.grp-colour'), function (r) { openC[r.getAttribute('data-c')] = open; });
+            grpAll.setAttribute('data-open', open ? '1' : '0');
+            grpAll.textContent = open ? 'Collapse all' : 'Expand all';
+            applyGroups();
+        });
+    }
+    // the checkbox on a product line selects all of its variants
+    table.addEventListener('change', function (e) {
+        if (!e.target.classList.contains('grp-check')) { return; }
+        var p = e.target.closest('tr').getAttribute('data-p');
+        rows.forEach(function (r) { if (r.getAttribute('data-p') === p) { r.querySelector('.row-check').checked = e.target.checked; } });
+        updateSelection();
+    });
+    applyGroups();
+
     updateSelection();
 })();
