@@ -314,4 +314,16 @@
             sweepTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
         });
     }
+
+    // "<" back buttons: go to the page the visitor came from (the link's own address is the fallback)
+    document.addEventListener('click', function (e) {
+        var back = e.target.closest ? e.target.closest('[data-back]') : null;
+        if (!back || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) { return; }
+
+        var from = document.referrer;
+        if (from && from.indexOf(window.location.origin) === 0 && window.history.length > 1) {
+            e.preventDefault();
+            window.history.back();
+        }
+    });
 })();
