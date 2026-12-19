@@ -160,11 +160,13 @@ class StockPush
                 $groups[(int) $row['variant_id']]['delta'] = ($groups[(int) $row['variant_id']]['delta'] ?? 0) + (int) $row['delta'];
             }
 
-            $mark = static function (array $ids, ?string $error) use ($db) {
+            $firstError = null;
+            $mark = static function (array $ids, ?string $error) use ($db, &$firstError) {
                 $in = implode(',', array_map('intval', $ids));
                 if ($error === null) {
                     $db->exec("UPDATE stock_push SET pushed_at = NOW(), last_error = NULL WHERE id IN ($in)");
                 } else {
+                    $firstError ??= $error;
                     $db->prepare("UPDATE stock_push SET attempts = attempts + 1, last_error = ? WHERE id IN ($in)")->execute([mb_substr($error, 0, 250)]);
                 }
             };
@@ -233,7 +235,7 @@ class StockPush
                 logActivity('shopify_stock_push', 'integration', $shop['id'], "$sent variant(s) sent to Shopify");
             }
 
-            return ['sent' => $sent, 'failed' => $failed, 'message' => $failed ? "$sent sent, $failed could not be sent." : "$sent sent to Shopify."];
+            return ['sent' => $sent, 'failed' => $failed, 'message' => $failed ? "$sent sent, $failed could not be sent" . ($firstError ? ': ' . $firstError : '.') : "$sent sent to Shopify."];
         } finally {
             $db->query("SELECT RELEASE_LOCK('orderpilot_stock_push')")->fetchColumn();
         }
