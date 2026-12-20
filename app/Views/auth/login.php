@@ -12,7 +12,7 @@
     <?php require __DIR__ . '/../partials/theme_boot.php'; ?>
 </head>
 <body class="auth-page">
-    <canvas id="aquarium" class="aquarium" aria-hidden="true"></canvas>
+    <canvas id="nightsky" class="nightsky" aria-hidden="true"></canvas>
     <div class="auth">
         <div class="auth-float">
         <div class="auth-card rise">
@@ -45,7 +45,7 @@
     <?php if (turnstileEnabled()): ?><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script><?php endif; ?>
     <script src="<?= asset('js/ui.js') ?>"></script>
     <script src="<?= asset('js/motion.js') ?>"></script>
-    <script src="<?= asset('js/aquarium.js') ?>" defer></script>
+    <script src="<?= asset('js/nightsky.js') ?>" defer></script>
     <script src="<?= asset('js/auth.js') ?>" defer></script>
 </body>
 </html>
