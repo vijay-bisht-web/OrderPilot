@@ -18,33 +18,41 @@ class ShipmentController
             array_push($params, "%$q%", "%$q%", "%$q%", "%$q%");
         }
 
-        $where[] = match ($filter) {
-            'new'       => "s.cancelled_at IS NULL AND s.shipped_at IS NULL AND s.delivered_at IS NULL AND s.rto_status = 'none'",
-            'transit'   => "s.cancelled_at IS NULL AND s.shipped_at IS NOT NULL AND s.delivered_at IS NULL AND s.rto_status = 'none'",
-            'delivered' => 's.delivered_at IS NOT NULL',
-            'rto'       => "s.rto_status <> 'none'",
-            'cancelled' => 's.cancelled_at IS NOT NULL',
-            default     => '1=1',
-        };
+        if (!isset(ShipmentService::STAGES[$filter])) {
+            $filter = '';
+        }
 
-        $from = ' FROM shipments s JOIN orders o ON o.id = s.order_id WHERE ' . implode(' AND ', $where);
+        // The stage is worked out in SQL (ShipmentService::stageCase) so the filter, the page count and the page agree
+        $base = 'SELECT s.*, ' . ShipmentService::stageCase('s') . ' AS stage FROM shipments s JOIN orders o ON o.id = s.order_id'
+              . ($where ? ' WHERE ' . implode(' AND ', $where) : '');
+        $pick = '';
 
-        $count = $db->prepare('SELECT COUNT(*)' . $from);
+        if ($filter !== '') {
+            $pick     = ' WHERE x.stage = ?';
+            $params[] = $filter;
+        }
+
+        $count = $db->prepare('SELECT COUNT(*) FROM (' . $base . ') x' . $pick);
         $count->execute($params);
         [$page, $offset, $pages] = paginate((int) $count->fetchColumn(), self::PER_PAGE);
 
         $statement = $db->prepare(
-            'SELECT s.*, o.order_number, o.shipping_name, o.shipping_city, o.shipping_state, o.total,
-                    (SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_method' . $from
-            . ' ORDER BY s.id DESC LIMIT ' . self::PER_PAGE . ' OFFSET ' . $offset
+            'SELECT x.*, o.order_number, o.shipping_name, o.shipping_city, o.shipping_state, o.total,
+                    (SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_method
+             FROM (' . $base . ') x JOIN orders o ON o.id = x.order_id' . $pick
+            . ' ORDER BY x.id DESC LIMIT ' . self::PER_PAGE . ' OFFSET ' . $offset
         );
         $statement->execute($params);
         $shipments = $statement->fetchAll();
 
+        // how many parcels are in each stage, for the filter menu
+        $stageCounts = $db->query('SELECT stage, COUNT(*) AS n FROM (SELECT ' . ShipmentService::stageCase('s') . ' AS stage FROM shipments s) t GROUP BY stage')
+                          ->fetchAll(PDO::FETCH_KEY_PAIR);
+
         $delhivery = Integrations::active('delhivery');
         $trackUrl  = $delhivery['config']['tracking_url'] ?? 'https://www.delhivery.com/track/package/{awb}';
 
-        view('shipments', compact('shipments', 'q', 'filter', 'page', 'pages', 'delhivery', 'trackUrl'));
+        view('shipments', compact('shipments', 'q', 'filter', 'page', 'pages', 'delhivery', 'trackUrl', 'stageCounts'));
     }
 
     public function create(): void

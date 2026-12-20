@@ -256,3 +256,20 @@ When Shopify is connected, saving a product in OrderPilot (the Products page row
 * Switch off with Settings > Shopify > "Send product title, description and SEO to Shopify" = No.
 * Database: run `database/migrations/008_product_push.sql` once (open the `orderpilot` database in phpMyAdmin first, then Import).
 
+## Delhivery stages (same words as the Delhivery panel)
+
+Every shipment shows one stage, on the **Shipments** page (with a filter that also shows how many parcels are in each stage) and under the AWB on the **Orders** list:
+
+| Stage | When |
+|---|---|
+| Ready to ship | The AWB exists (Delhivery says Manifested / Not Picked) and the parcel has not been collected. |
+| Out for pickup | Delhivery says Out for Pickup or Pickup Scheduled / Requested / Assigned. |
+| In transit | Collected from your warehouse and on its way (including hub scans). |
+| Out for delivery | Delhivery says Out for Delivery or Dispatched. |
+| Failed delivery | A failed-delivery (NDR) code, or Undelivered / Attempted. It also appears on the Failed deliveries page. |
+| Delivered | Delivered. |
+| RTO in transit / RTO delivered | The parcel is coming back to you / it reached you (RTO page, stock goes back when you confirm). |
+| Cancelled | The shipment was cancelled. |
+
+An order that is in Shopify but not yet shipped has no AWB, so it simply shows as a normal pending order (the "New" tab in the Delhivery panel). Once you ship it from Delhivery, Delhivery's Shopify app adds the tracking to the Shopify order; the next Shopify sync picks the AWB up and the worker then tracks it. The stage rule is `ShipmentService::stage()` (and `stageCase()` for SQL); `tests/run.php` checks that the two agree.
+

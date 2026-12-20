@@ -16,8 +16,9 @@
     <div class="col-md-4"><input name="q" class="form-control" placeholder="AWB, order, name or phone" value="<?= e($q) ?>"></div>
     <div class="col-md-3">
         <select name="filter" class="form-select">
-            <?php foreach (['' => 'All shipments', 'new' => 'Waiting for pickup', 'transit' => 'In transit', 'delivered' => 'Delivered', 'rto' => 'RTO (returning)', 'cancelled' => 'Cancelled'] as $value => $label): ?>
-                <option value="<?= $value ?>" <?= $filter === $value ? 'selected' : '' ?>><?= $label ?></option>
+            <option value="">All shipments (<?= array_sum($stageCounts) ?>)</option>
+            <?php foreach (ShipmentService::STAGES as $value => [$label]): ?>
+                <option value="<?= $value ?>" <?= $filter === $value ? 'selected' : '' ?>><?= e($label) ?> (<?= (int) ($stageCounts[$value] ?? 0) ?>)</option>
             <?php endforeach; ?>
         </select>
     </div>
@@ -42,9 +43,9 @@
             <td><?= e($s['shipping_name']) ?><br><span class="text-muted"><?= e($s['shipping_city']) ?>, <?= e($s['shipping_state']) ?></span></td>
             <td><?= $s['payment_method'] === 'cod' ? 'COD ' . e(money($s['total'])) : 'Prepaid' ?></td>
             <td>
-                <?= e($s['status']) ?>
-                <?php if ($s['rto_status'] !== 'none'): ?><span class="badge text-bg-danger">RTO <?= e($s['rto_status']) ?></span><?php endif; ?>
-                <?php if ($s['cancelled_at']): ?><span class="badge text-bg-secondary">cancelled</span><?php endif; ?>
+                <?php [$stageLabel, $stageTone] = ShipmentService::STAGES[$s['stage']]; ?>
+                <span class="badge text-bg-<?= $stageTone ?>"><?= e($stageLabel) ?></span>
+                <?php if ($s['status'] !== ''): ?><br><span class="text-muted">Delhivery: <?= e($s['status']) ?></span><?php endif; ?>
             </td>
             <td><?= e($s['last_location'] ?? '') ?><br><span class="text-muted"><?= e($s['last_scan_at'] ?? 'not tracked yet') ?></span></td>
             <td class="text-nowrap">

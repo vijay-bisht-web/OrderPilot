@@ -71,6 +71,63 @@ class ShipmentService
         return $added;
     }
 
+    /**
+     * The parcel's stage, in the words of the Delhivery panel. Order of the checks matters: the newest fact wins.
+     * stageCase() below says the same thing in SQL so the lists can filter by stage; the tests keep the two equal.
+     */
+    public const STAGES = [
+        'ready'        => ['Ready to ship',   'secondary'],   // AWB exists (Manifested), no pickup yet
+        'pickup'       => ['Out for pickup',  'info'],
+        'transit'      => ['In transit',      'primary'],     // picked up, on the way
+        'out_delivery' => ['Out for delivery', 'primary'],
+        'failed'       => ['Failed delivery', 'warning'],     // courier tried and could not hand it over
+        'delivered'    => ['Delivered',       'success'],
+        'rto'          => ['RTO in transit',  'danger'],
+        'rto_done'     => ['RTO delivered',   'dark'],
+        'cancelled'    => ['Cancelled',       'secondary'],
+    ];
+
+    private const RE_OUT_DELIVERY = 'out for delivery|dispatched';
+    private const RE_FAILED       = 'undelivered|attempted';
+    private const RE_PICKUP       = 'out for pickup|pickup (scheduled|requested|assigned)';
+
+    /** @param array<string, mixed> $s a shipments row */
+    public static function stage(array $s): string
+    {
+        $status = (string) ($s['status'] ?? '');
+        $rto    = (string) ($s['rto_status'] ?? 'none');
+
+        return match (true) {
+            !empty($s['cancelled_at'])                                                  => 'cancelled',
+            $rto === 'received'                                                         => 'rto_done',
+            $rto !== 'none'                                                             => 'rto',
+            !empty($s['delivered_at'])                                                  => 'delivered',
+            (bool) preg_match('/' . self::RE_OUT_DELIVERY . '/i', $status)              => 'out_delivery',
+            in_array((string) ($s['status_code'] ?? ''), DelhiveryClient::NDR_CODES, true)
+                || (bool) preg_match('/' . self::RE_FAILED . '/i', $status)             => 'failed',
+            empty($s['shipped_at']) && preg_match('/' . self::RE_PICKUP . '/i', $status) => 'pickup',
+            empty($s['shipped_at'])                                                     => 'ready',
+            default                                                                     => 'transit',
+        };
+    }
+
+    /** The same rule as SQL, for a shipments table called $a. Use it as a column: SELECT ..., (stageCase('s')) AS stage. */
+    public static function stageCase(string $a = 's'): string
+    {
+        $ndr = "'" . implode("','", DelhiveryClient::NDR_CODES) . "'";
+
+        return "CASE
+            WHEN $a.cancelled_at IS NOT NULL THEN 'cancelled'
+            WHEN $a.rto_status = 'received' THEN 'rto_done'
+            WHEN $a.rto_status <> 'none' THEN 'rto'
+            WHEN $a.delivered_at IS NOT NULL THEN 'delivered'
+            WHEN $a.status REGEXP '" . self::RE_OUT_DELIVERY . "' THEN 'out_delivery'
+            WHEN COALESCE($a.status_code, '') IN ($ndr) OR $a.status REGEXP '" . self::RE_FAILED . "' THEN 'failed'
+            WHEN $a.shipped_at IS NULL AND $a.status REGEXP '" . self::RE_PICKUP . "' THEN 'pickup'
+            WHEN $a.shipped_at IS NULL THEN 'ready'
+            ELSE 'transit' END";
+    }
+
     /** @return array{0: bool, 1: string} ok and a message for the screen */
     public static function create(PDO $db, int $orderId): array
     {

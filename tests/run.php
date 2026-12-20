@@ -1008,6 +1008,39 @@ check('import stores the Shopify product id and queues no push', (int) scalar("S
 // the connection test now also wants write_products
 check('write_products is one of the permissions that are checked', in_array('write_products', ShopifyClient::NEEDED_SCOPES, true));
 
+// ---- Delhivery stages: the PHP rule and the SQL rule must agree, and match the Delhivery panel's words ----
+$stageOrder = (int) scalar('SELECT id FROM orders ORDER BY id LIMIT 1');
+$cases = [
+    // [expected stage, status, status_code, shipped_at, delivered_at, rto_status, cancelled_at]
+    ['ready',        'Manifested',          'X-UCI',  null, null, 'none', null],
+    ['ready',        'Not Picked',          null,     null, null, 'none', null],
+    ['pickup',       'Out for Pickup',      null,     null, null, 'none', null],
+    ['pickup',       'Pickup Scheduled',    null,     null, null, 'none', null],
+    ['transit',      'In Transit',          'UD',     '2026-12-01 10:00:00', null, 'none', null],
+    ['transit',      'Reached at Destination Hub', null, '2026-12-01 10:00:00', null, 'none', null],
+    ['out_delivery', 'Dispatched',          null,     '2026-12-01 10:00:00', null, 'none', null],
+    ['out_delivery', 'Out for Delivery',    null,     '2026-12-01 10:00:00', null, 'none', null],
+    ['failed',       'Pending',             'EOD-74', '2026-12-01 10:00:00', null, 'none', null],
+    ['failed',       'Undelivered',         null,     '2026-12-01 10:00:00', null, 'none', null],
+    ['delivered',    'Delivered',           'EOD-38', '2026-12-01 10:00:00', '2026-12-03 12:00:00', 'none', null],
+    ['rto',          'RTO In Transit',      null,     '2026-12-01 10:00:00', null, 'in_transit', null],
+    ['rto',          'Dispatched',          null,     '2026-12-01 10:00:00', null, 'initiated', null],
+    ['rto_done',     'RTO Delivered',       null,     '2026-12-01 10:00:00', null, 'received', null],
+    ['cancelled',    'Manifested',          null,     null, null, 'none', '2026-12-02 09:00:00'],
+];
+$stageOk = true; $stageDetail = '';
+foreach ($cases as [$want, $status, $code, $shipped, $delivered, $rto, $cancelled]) {
+    $db->prepare('INSERT INTO shipments (order_id, awb_number, status, status_code, shipped_at, delivered_at, rto_status, cancelled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+       ->execute([$stageOrder, 'STG' . random_int(100000, 999999), $status, $code, $shipped, $delivered, $rto, $cancelled]);
+    $sid  = (int) $db->lastInsertId();
+    $row  = $db->query('SELECT * FROM shipments WHERE id = ' . $sid)->fetch();
+    $php  = ShipmentService::stage($row);
+    $sql  = (string) scalar('SELECT ' . ShipmentService::stageCase('s') . ' FROM shipments s WHERE s.id = ?', [$sid]);
+    if ($php !== $want || $sql !== $want) { $stageOk = false; $stageDetail .= " [$status: want $want, php $php, sql $sql]"; }
+}
+check('every Delhivery status lands in the right stage, in PHP and in SQL' . $stageDetail, $stageOk);
+$db->exec("DELETE FROM shipments WHERE awb_number LIKE 'STG%'");
+
 HttpClient::$fake = null;
 $db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
 $db->exec('DELETE FROM product_push');

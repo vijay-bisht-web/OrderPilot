@@ -111,7 +111,8 @@ $breakdown = function (array $order) use ($items, $company) {
                 <?php endif; ?>
             </td>
             <td><?= e($order['created_at']) ?></td>
-            <td><?= e($order['awb_number'] ?? '') ?></td>
+            <td><?= e($order['awb_number'] ?? '') ?>
+                <?php if (!empty($order['courier_stage'])): [$cl, $ct] = ShipmentService::STAGES[$order['courier_stage']]; ?><br><span class="badge text-bg-<?= $ct ?>"><?= e($cl) ?></span><?php endif; ?></td>
             <td><button type="button" class="btn btn-sm btn-outline-primary" data-invoice-id="<?= (int) $order['id'] ?>" data-invoice-number="<?= e($order['order_number']) ?>">PDF</button></td>
         </tr>
     <?php endforeach; ?>

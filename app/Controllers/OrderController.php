@@ -57,6 +57,7 @@ class OrderController
             "SELECT o.*, c.name AS customer_name,
                 (SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_method,
                 (SELECT awb_number FROM shipments WHERE order_id = o.id AND cancelled_at IS NULL ORDER BY id DESC LIMIT 1) AS awb_number,
+                (SELECT " . ShipmentService::stageCase('sh') . " FROM shipments sh WHERE sh.order_id = o.id AND sh.cancelled_at IS NULL ORDER BY sh.id DESC LIMIT 1) AS courier_stage,
                 (SELECT COUNT(*) FROM shipments WHERE order_id = o.id AND cancelled_at IS NULL AND delivered_at IS NULL AND rto_status = 'none') AS active_shipments
              FROM orders o
              JOIN customers c ON c.id = o.customer_id
