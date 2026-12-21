@@ -273,3 +273,7 @@ Every shipment shows one stage, on the **Shipments** page (with a filter that al
 
 An order that is in Shopify but not yet shipped has no AWB, so it simply shows as a normal pending order (the "New" tab in the Delhivery panel). Once you ship it from Delhivery, Delhivery's Shopify app adds the tracking to the Shopify order; the next Shopify sync picks the AWB up and the worker then tracks it. The stage rule is `ShipmentService::stage()` (and `stageCase()` for SQL); `tests/run.php` checks that the two agree.
 
+### If shipments or orders are missing
+
+A normal **Sync now** only reads orders that changed since the last sync. If you switch a connection to another store, the last-sync time is cleared automatically. To look at the last 30 days again (for example shipments that Delhivery's app added to Shopify earlier), press **Re-check 30 days** next to the Shopify connection in Settings. Orders already in OrderPilot are never duplicated. Shipments appear on the Shipments page after the sync, and **Refresh tracking** there brings their Delhivery stage up to date (it needs the Delhivery token in Settings).
+

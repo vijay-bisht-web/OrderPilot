@@ -7,7 +7,7 @@
 class SyncService
 {
     /** @return array{fetched: int, created: int, skipped: int, failed: int, message: string} */
-    public static function syncIntegration(PDO $db, int $integrationId): array
+    public static function syncIntegration(PDO $db, int $integrationId, ?int $daysBack = null): array
     {
         $row = Integrations::row($integrationId);
 
@@ -17,9 +17,12 @@ class SyncService
 
         $config  = Integrations::config($integrationId);
         $started = date('Y-m-d H:i:s');
-        $since   = $row['last_synced_at']
+        // $daysBack looks at the last N days again whatever happened before (safe: orders already here are only updated)
+        $since   = $daysBack !== null
+            ? date('c', strtotime('-' . max(1, min(120, $daysBack)) . ' days'))
+            : ($row['last_synced_at']
             ? date('c', strtotime($row['last_synced_at'] . ' -10 minutes'))
-            : date('c', strtotime('-' . max(1, (int) ($config['sync_days_back'] ?? 30)) . ' days'));
+            : date('c', strtotime('-' . max(1, (int) ($config['sync_days_back'] ?? 30)) . ' days')));
 
         $db->prepare('INSERT INTO sync_runs (integration_id, started_at) VALUES (?, ?)')->execute([$integrationId, $started]);
         $runId = (int) $db->lastInsertId();

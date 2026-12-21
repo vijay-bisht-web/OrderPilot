@@ -153,6 +153,10 @@ class Integrations
 
             if ($domain !== ($old['shop_domain'] ?? null)) {
                 unset($config['token'], $config['token_expires_at']);
+
+                if ($id) {   // a different store: its orders must be read from the start, not from the old store's last sync
+                    getConnection()->prepare('UPDATE integrations SET last_synced_at = NULL WHERE id = ?')->execute([$id]);
+                }
             }
 
             $config['shop_domain'] = $domain;

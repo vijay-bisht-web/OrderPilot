@@ -34,6 +34,12 @@
                         <input type="hidden" name="id" value="<?= $row['id'] ?>">
                         <button class="btn btn-sm btn-outline-primary">Sync now</button>
                     </form>
+                    <form method="post" action="/settings/sync" class="d-inline" data-confirm="Look at the last 30 days of orders again? Orders already here are not duplicated; this finds shipments and updates that were missed.">
+                        <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                        <input type="hidden" name="id" value="<?= $row['id'] ?>">
+                        <input type="hidden" name="days" value="30">
+                        <button class="btn btn-sm btn-outline-secondary" title="Look at the last 30 days of orders again">Re-check 30 days</button>
+                    </form>
                 <?php endif; ?>
                 <a class="btn btn-sm btn-outline-secondary" href="/settings/edit?id=<?= $row['id'] ?>">Edit</a>
                 <form method="post" action="/settings/delete" class="d-inline" data-confirm="Remove this connection?">

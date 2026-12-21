@@ -402,6 +402,7 @@ HttpClient::$fake = function (array $request) use (&$tokenCalls, &$throttled, &$
             $throttled = false;
             return ['status' => 200, 'body' => json_encode(['errors' => [['message' => 'Throttled', 'extensions' => ['code' => 'THROTTLED']]]])];
         }
+        $GLOBALS['lastSearch'] = json_decode($request['body'], true)['variables']['search'] ?? null;
         $node = array_merge($shopifyNode, ['legacyResourceId' => '9001', 'name' => '#9001']);
         return ['status' => 200, 'body' => json_encode(['data' => ['orders' => ['pageInfo' => ['hasNextPage' => false, 'endCursor' => null], 'edges' => [['node' => $node]]]]])];
     }
@@ -430,6 +431,15 @@ check('shopify sync survives throttling and imports', $result['created'] === 1 &
 check('shopify token requested once and cached', $tokenCalls === 1 && !in_array(false, $log, true));
 $result = SyncService::syncIntegration($db, $shopId);
 check('shopify token reused on next sync', $tokenCalls === 1);
+
+// "Re-check 30 days" looks back whatever the last sync was; a different store starts from scratch
+SyncService::syncIntegration($db, $shopId, 30);
+check('re-check reads from 30 days ago, not from the last sync', preg_match("/updated_at:>='(\\d{4}-\\d{2}-\\d{2})/", (string) $GLOBALS['lastSearch'], $mm) && abs(strtotime($mm[1]) - strtotime('-30 days')) < 2 * 86400, (string) $GLOBALS['lastSearch']);
+check('last sync time is kept for the next normal sync', scalar('SELECT last_synced_at FROM integrations WHERE id = ?', [$shopId]) !== null);
+$shopCfg = Integrations::config($shopId);
+Integrations::save($shopId, 'shopify', 'Test shop', array_merge($shopCfg, ['shop_domain' => 'another-store.myshopify.com']), true);
+check('switching to a different store clears the old last-sync time', scalar('SELECT last_synced_at FROM integrations WHERE id = ?', [$shopId]) === null);
+Integrations::save($shopId, 'shopify', 'Test shop', array_merge($shopCfg, ['shop_domain' => $shopCfg['shop_domain']]), true);
 check('shopify connection test', (new ShopifyClient($shopId))->testConnection()[0] === true);
 $GLOBALS['scopesGranted'] = ['read_orders', 'read_products'];
 [$scopeOk, $scopeMsg] = (new ShopifyClient($shopId))->testConnection();

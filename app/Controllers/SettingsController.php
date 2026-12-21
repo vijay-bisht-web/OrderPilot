@@ -165,7 +165,8 @@ class SettingsController
         logActivity('integration_sync', 'integration', $id);
 
         try {
-            $result = SyncService::syncIntegration(getConnection(), $id);
+            $days   = isset($_POST['days']) ? max(1, min(120, (int) $_POST['days'])) : null;   // "Re-check last N days" button
+            $result = SyncService::syncIntegration(getConnection(), $id, $days);
             flash($result['failed'] ? 'warning' : 'success', $row['label'] . ': ' . $result['message']);
         } catch (Throwable $exception) {
             flash('danger', $row['label'] . ': ' . $exception->getMessage());
