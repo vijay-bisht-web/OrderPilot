@@ -84,6 +84,10 @@ class DelhiveryOneClient
 
         $headers = ['Authorization: Bearer ' . $this->token(), 'Accept: application/json, text/event-stream'];
 
+        if ($this->cfg('client_cms') !== '') {   // the tools list x-hq-client-id as a request header, not as an argument
+            $headers[] = 'x-hq-client-id: ' . $this->cfg('client_cms');
+        }
+
         if ($this->session) {
             $headers[] = 'Mcp-Session-Id: ' . $this->session;
         }

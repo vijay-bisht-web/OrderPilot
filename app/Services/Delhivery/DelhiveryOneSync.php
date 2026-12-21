@@ -40,15 +40,29 @@ class DelhiveryOneSync
         $out = ['fetched' => 0, 'created' => 0, 'updated' => 0, 'unmatched' => [], 'message' => ''];
 
         for ($page = 1; $page <= self::MAX_PAGES; $page++) {
-            $data = $client->call('shipment-search', [
-                'x-hq-client-id'       => $cms,
-                'search_on'            => ['wbn'],
-                'search_term'          => '',
-                'page_size'            => self::PAGE_SIZE,
-                'page'                 => $page,
-                'filter_shipment_type' => ['FORWARD'],
-                'sorting'              => [['field' => 'updated_at', 'direction' => 'DESC']],
-                'range_updated_at'     => [['op' => 'GTE', 'value' => date('Y-m-d\TH:i:s', $since) . '+05:30']],
+            // The tool's real input names (from its own schema): flat range_*_op / range_*_value pairs, flat sorting fields, and
+            // x-hq-client-id travels as a header. Ranges we do not want to narrow by start at 1970 so nothing is left out.
+            $never = '1970-01-01T00:00:00+05:30';
+            $data  = $client->call('shipment-search', [
+                'search_on'                        => ['wbn'],
+                'search_term'                      => '',
+                'page_size'                        => self::PAGE_SIZE,
+                'page'                             => $page,
+                'filter_shipment_type'             => ['FORWARD'],
+                'field'                            => 'updated_at',
+                'direction'                        => 'DESC',
+                'op'                               => 'GTE',
+                'value'                            => $never,
+                'range_updated_at_op'              => 'GTE',
+                'range_updated_at_value'           => date('Y-m-d\TH:i:s', $since) . '+05:30',
+                'range_manifested_at_op'           => 'GTE',
+                'range_manifested_at_value'        => $never,
+                'range_estimated_delivery_date_op' => 'GTE',
+                'range_estimated_delivery_date_value' => $never,
+                'range_shipped_at_op'              => 'GTE',
+                'range_shipped_at_value'           => $never,
+                'range_dispatch_count_op'          => 'GTE',
+                'range_dispatch_count_value'       => 0,
             ]);
 
             $rows = $data['results'] ?? [];

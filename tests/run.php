@@ -1106,19 +1106,19 @@ $db->exec("DELETE FROM integrations WHERE provider = 'delhivery_one'");
 Integrations::save(null, 'delhivery_one', 'Delhivery One', ['auth_url' => 'https://auth.example.com', 'realm' => 'acme', 'client_id' => 'cid', 'client_secret' => 'sec', 'client_cms' => 'cms::client::abc', 'mcp_url' => 'https://mcp.example.com/mcp'], true);
 $db->prepare("UPDATE orders SET external_ref = 'BZ_T9', status = 'pending' WHERE id = ?")->execute([$d1Order]);
 $d1Args = null;
-HttpClient::$fake = function (array $r) use (&$d1Args, $rowOk) {
+HttpClient::$fake = function (array $r) use (&$d1Args, &$d1Headers, $rowOk) {
     $body = json_decode((string) $r['body'], true) ?: [];
     if (str_contains($r['url'], 'openid-connect/token')) { return ['status' => 200, 'body' => json_encode(['access_token' => 't', 'expires_in' => 300])]; }
     return match ($body['method'] ?? '') {
         'initialize'                => ['status' => 200, 'body' => json_encode(['jsonrpc' => '2.0', 'id' => $body['id'], 'result' => []])],
         'notifications/initialized' => ['status' => 202, 'body' => ''],
-        'tools/call'                => (function () use ($body, &$d1Args, $rowOk) { $d1Args = $body['params']['arguments']; return ['status' => 200, 'body' => json_encode(['jsonrpc' => '2.0', 'id' => $body['id'], 'result' => ['structuredContent' => ['results' => [$rowOk, ['awb_number' => 'D1AWB3', 'order_number' => 'GHOST', 'shipment_status' => 'SHIPPED']]]]])]; })(),
+        'tools/call'                => (function () use ($body, &$d1Args, &$d1Headers, $rowOk, $r) { $d1Args = $body['params']['arguments']; $d1Headers = $r['headers']; return ['status' => 200, 'body' => json_encode(['jsonrpc' => '2.0', 'id' => $body['id'], 'result' => ['structuredContent' => ['results' => [$rowOk, ['awb_number' => 'D1AWB3', 'order_number' => 'GHOST', 'shipment_status' => 'SHIPPED']]]]])]; })(),
         default                     => ['status' => 400, 'body' => 'bad'],
     };
 };
 $runOut = DelhiveryOneSync::run($db, 30);
 check('the run reads, creates and lists what has no order', $runOut['fetched'] === 2 && $runOut['created'] === 1 && $runOut['unmatched'] === ['GHOST'], json_encode($runOut));
-check('it sends the client id, FORWARD only and a date filter', ($d1Args['x-hq-client-id'] ?? '') === 'cms::client::abc' && $d1Args['filter_shipment_type'] === ['FORWARD'] && ($d1Args['range_updated_at'][0]['op'] ?? '') === 'GTE' && $d1Args['page'] === 1);
+check('it sends FORWARD only, flat date filters and the client id only as a header', !isset($d1Args['x-hq-client-id']) && !isset($d1Args['sorting']) && !isset($d1Args['range_updated_at']) && $d1Args['filter_shipment_type'] === ['FORWARD'] && $d1Args['range_updated_at_op'] === 'GTE' && $d1Args['range_dispatch_count_value'] === 0 && $d1Args['field'] === 'updated_at' && $d1Args['page'] === 1 && in_array('x-hq-client-id: cms::client::abc', $d1Headers ?? [], true));
 check('the old tracking refresh leaves Delhivery One shipments alone', !str_contains(json_encode(ShipmentService::refresh($db)), 'D1AWB1'));
 $db->prepare('DELETE FROM shipments WHERE order_id = ?')->execute([$d1Order]);
 $db->prepare('UPDATE orders SET external_ref = NULL WHERE id = ?')->execute([$d1Order]);
