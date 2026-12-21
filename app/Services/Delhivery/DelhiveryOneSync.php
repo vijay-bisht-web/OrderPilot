@@ -12,8 +12,8 @@
  */
 class DelhiveryOneSync
 {
-    private const PAGE_SIZE = 50;
-    private const MAX_PAGES = 40;
+    private const PAGE_SIZE = 100;
+    private const MAX_PAGES = 30;
 
     /** @return array{fetched: int, created: int, updated: int, unmatched: list<string>, message: string} */
     public static function run(PDO $db, ?int $days = null): array

@@ -397,7 +397,7 @@ HttpClient::$fake = function (array $request) use (&$tokenCalls, &$throttled, &$
     $query = json_decode($request['body'], true)['query'];
     $log[] = in_array('X-Shopify-Access-Token: shpat_abc', $request['headers'], true);
 
-    if (str_contains($query, 'orders(first: 10')) {
+    if (str_contains($query, 'orders(first: ')) {
         if ($throttled) {
             $throttled = false;
             return ['status' => 200, 'body' => json_encode(['errors' => [['message' => 'Throttled', 'extensions' => ['code' => 'THROTTLED']]]])];

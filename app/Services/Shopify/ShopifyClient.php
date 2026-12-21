@@ -179,7 +179,7 @@ class ShopifyClient
 
     private const ORDER_QUERY = <<<'GQL'
 query ($after: String, $search: String) {
-  orders(first: 10, after: $after, query: $search, sortKey: UPDATED_AT) {
+  orders(first: {PAGE}, after: $after, query: $search, sortKey: UPDATED_AT) {
     pageInfo { hasNextPage endCursor }
     edges { node {
       id legacyResourceId name createdAt updatedAt cancelledAt test
@@ -194,7 +194,7 @@ query ($after: String, $search: String) {
       billingAddress { name phone address1 address2 city province provinceCode zip }
       customer { firstName lastName email phone }
       fulfillments(first: 10) { trackingInfo(first: 5) { company number url } }
-      lineItems(first: 50) { edges { node {
+      lineItems(first: {LINES}) { edges { node {
         title variantTitle sku quantity variant { legacyResourceId }
         originalUnitPriceSet { shopMoney { amount } }
       } } }
@@ -211,9 +211,23 @@ GQL;
     public function fetchOrders(string $sinceIso): Generator
     {
         $after = null;
+        // Bigger pages mean fewer round trips (the slow part). If Shopify says the question costs too much, fall back to the old safe size.
+        $sizes = [[15, 20], [10, 50]];
+        $try   = 0;
 
-        do {
-            $data  = $this->graphql(self::ORDER_QUERY, ['after' => $after, 'search' => "updated_at:>='" . $sinceIso . "'"]);
+        while (true) {
+            try {
+                $query = str_replace(['{PAGE}', '{LINES}'], $sizes[$try], self::ORDER_QUERY);
+                $data  = $this->graphql($query, ['after' => $after, 'search' => "updated_at:>='" . $sinceIso . "'"]);
+            } catch (RuntimeException $exception) {
+                if ($try < count($sizes) - 1 && preg_match('/cost|too (many|large)|limit/i', $exception->getMessage())) {
+                    $try++;
+                    continue;
+                }
+
+                throw $exception;
+            }
+
             $block = $data['orders'] ?? ['edges' => [], 'pageInfo' => ['hasNextPage' => false]];
 
             foreach ($block['edges'] as $edge) {
@@ -223,7 +237,11 @@ GQL;
             }
 
             $after = $block['pageInfo']['endCursor'] ?? null;
-        } while (!empty($block['pageInfo']['hasNextPage']) && $after);
+
+            if (empty($block['pageInfo']['hasNextPage']) || !$after) {
+                return;
+            }
+        }
     }
 
     private const PRODUCT_QUERY = <<<'GQL'

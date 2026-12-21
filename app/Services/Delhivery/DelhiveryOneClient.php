@@ -13,6 +13,7 @@
 class DelhiveryOneClient
 {
     private ?string $session = null;
+    private bool $opened = false;
     private int $rpcId = 0;
 
     public function __construct(private int $integrationId, private ?array $config = null)
@@ -139,6 +140,11 @@ class DelhiveryOneClient
 
     private function open(): void
     {
+        if ($this->opened) {   // one handshake per run, not one per page
+            return;
+        }
+
+        $this->opened = true;
         $this->rpc('initialize', ['protocolVersion' => '2025-03-26', 'capabilities' => (object) [], 'clientInfo' => ['name' => 'OrderPilot', 'version' => '1.0']]);
         $this->rpc('notifications/initialized', [], true);
     }
