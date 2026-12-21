@@ -224,6 +224,12 @@ check('shopify item title', $shop['items'][0]['title'] === 'Romper - Blue / 6M' 
 check('shopify time converted', $shop['created_at'] === '2026-12-01 10:00:00');
 $shopPrepaid = ShopifyClient::normalise(array_merge($shopifyNode, ['paymentGatewayNames' => ['razorpay'], 'displayFinancialStatus' => 'PAID']), 'cash on delivery,cod');
 check('shopify prepaid + paid', $shopPrepaid['payment_method'] === 'prepaid' && $shopPrepaid['paid'] === true);
+$gokwik = ShopifyClient::normalise(array_merge($shopifyNode, ['paymentGatewayNames' => [], 'tags' => ['automatic-discount', 'COD', 'GoKwik'], 'displayFinancialStatus' => 'PENDING', 'totalReceivedSet' => ['shopMoney' => ['amount' => '0.0']]]), 'cash on delivery,cod');
+check('GoKwik order tagged COD is cash on delivery', $gokwik['payment_method'] === 'cod' && $gokwik['paid'] === false);
+$untagged = ShopifyClient::normalise(array_merge($shopifyNode, ['paymentGatewayNames' => [], 'tags' => [], 'displayFinancialStatus' => 'PENDING', 'totalReceivedSet' => ['shopMoney' => ['amount' => '0.0']]]), 'cash on delivery,cod');
+check('unpaid order with no gateway and no tag is still cash on delivery', $untagged['payment_method'] === 'cod');
+$paidGokwik = ShopifyClient::normalise(array_merge($shopifyNode, ['paymentGatewayNames' => [], 'tags' => ['GoKwik'], 'displayFinancialStatus' => 'PAID', 'totalReceivedSet' => ['shopMoney' => ['amount' => '1870.0']]]), 'cash on delivery,cod');
+check('paid order with no gateway stays prepaid', $paidGokwik['payment_method'] === 'prepaid' && $paidGokwik['paid'] === true);
 
 // ---------------------------------------------------------------- WooCommerce normaliser (prices include tax)
 
@@ -262,6 +268,11 @@ check('import reused customer by phone', (int) scalar('SELECT COUNT(*) FROM cust
 check('import COD payment pending', scalar("SELECT status FROM payments WHERE order_id = ?", [$imported['id']]) === 'pending');
 check('import notes customer note', str_contains((string) $imported['notes'], 'Leave at gate'));
 check('duplicate not imported twice', OrderImporter::import($db, $integration, 'shopify', $shop) === 'exists' && (int) scalar("SELECT COUNT(*) FROM orders WHERE source = 'shopify'") === 1 && stockOf($v3) === 8);
+// An order saved earlier as prepaid (old rule) is corrected to COD on the next sync while nothing is paid
+$oldId = (int) scalar("SELECT id FROM orders WHERE source = 'shopify' ORDER BY id DESC LIMIT 1");
+$db->exec("UPDATE payments SET method = 'prepaid', status = 'pending' WHERE order_id = $oldId");
+OrderImporter::import($db, $integration, 'shopify', $shop);
+check('old prepaid-but-unpaid order is corrected to COD', scalar("SELECT method FROM payments WHERE order_id = $oldId") === 'cod');
 
 $cancelled = array_merge($shop, ['cancelled' => true]);
 check('store cancellation cancels + restocks', OrderImporter::import($db, $integration, 'shopify', $cancelled) === 'cancelled' && stockOf($v3) === 10 && scalar('SELECT status FROM orders WHERE id = ?', [$imported['id']]) === 'cancelled');

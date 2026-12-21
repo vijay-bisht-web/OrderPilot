@@ -184,7 +184,8 @@ query ($after: String, $search: String) {
     edges { node {
       id legacyResourceId name createdAt updatedAt cancelledAt test
       displayFinancialStatus displayFulfillmentStatus
-      email phone note taxesIncluded paymentGatewayNames
+      email phone note taxesIncluded paymentGatewayNames tags
+      totalReceivedSet { shopMoney { amount } }
       subtotalPriceSet { shopMoney { amount } }
       totalDiscountsSet { shopMoney { amount } }
       totalShippingPriceSet { shopMoney { amount } }
@@ -380,10 +381,18 @@ GQL;
 
         $gateways = strtolower(implode(' ', $node['paymentGatewayNames'] ?? []));
         $isCod    = false;
+        $tags     = array_map(fn ($tag) => strtolower(trim((string) $tag)), (array) ($node['tags'] ?? []));
         foreach (array_filter(array_map('trim', explode(',', strtolower($codGateways)))) as $needle) {
-            if ($needle !== '' && str_contains($gateways, $needle)) {
+            // Checkout apps such as GoKwik leave the gateway empty and tag the order "COD" instead
+            if ($needle !== '' && (str_contains($gateways, $needle) || in_array($needle, $tags, true))) {
                 $isCod = true;
             }
+        }
+
+        // Nothing paid and no payment method at all can only be cash on delivery
+        $received = (float) ($node['totalReceivedSet']['shopMoney']['amount'] ?? 0);
+        if (!$isCod && $gateways === '' && ($node['displayFinancialStatus'] ?? '') === 'PENDING' && $received <= 0 && isset($node['totalReceivedSet'])) {
+            $isCod = true;
         }
 
         // Tracking numbers the store already holds, for example the AWB that Delhivery's own Shopify app writes when it ships an order

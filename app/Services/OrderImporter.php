@@ -80,6 +80,12 @@ class OrderImporter
             }
         }
 
+        // Orders imported earlier as prepaid that are really cash on delivery (fixed rule): correct the payment, only while nothing is paid
+        if (($o['payment_method'] ?? '') === 'cod') {
+            $fix = $db->prepare("UPDATE payments SET method = 'cod' WHERE order_id = ? AND method = 'prepaid' AND status = 'pending'");
+            $fix->execute([$existing['id']]);
+        }
+
         return 'exists';
     }
 
