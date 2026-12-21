@@ -125,6 +125,7 @@ $page('POST', '/security/block', 'SecurityController', 'block');
 $page('POST', '/settings/save', 'SettingsController', 'save');
 $page('POST', '/settings/test', 'SettingsController', 'test');
 $page('POST', '/settings/sync', 'SettingsController', 'sync');
+$page('GET', '/settings/delhivery-tools', 'SettingsController', 'delhiveryTools');
 $page('POST', '/settings/delete', 'SettingsController', 'delete');
 
 // Store webhooks: no login, they prove themselves with a signature

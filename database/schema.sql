@@ -148,7 +148,7 @@ CREATE TABLE order_status_history (
 
 CREATE TABLE integrations (
     id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    provider         ENUM('delhivery','shopify','woocommerce') NOT NULL,
+    provider         ENUM('delhivery','shopify','woocommerce','delhivery_one') NOT NULL,
     label            VARCHAR(100) NOT NULL,
     config_encrypted TEXT NOT NULL,
     is_active        BOOLEAN NOT NULL DEFAULT TRUE,

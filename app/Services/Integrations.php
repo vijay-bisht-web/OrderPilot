@@ -31,6 +31,19 @@ class Integrations
             ],
             'required' => ['api_token', 'pickup_location'],
         ],
+        // The newer Delhivery One account API ("API & MCP Setup" in the Delhivery One panel). Separate from the API token above.
+        'delhivery_one' => [
+            'title'  => 'Delhivery One (account API)',
+            'fields' => [
+                'auth_url'      => ['label' => 'Auth URL', 'help' => 'D1_AUTH_URL from Delhivery One > Settings > API & MCP Setup.'],
+                'realm'         => ['label' => 'Realm', 'help' => 'D1_REALM (leave empty if the Auth URL already ends in /token).'],
+                'client_id'     => ['label' => 'Client ID', 'help' => 'D1_CLIENT_ID'],
+                'client_secret' => ['label' => 'Client secret', 'secret' => true, 'help' => 'D1_CLIENT_SECRET'],
+                'client_cms'    => ['label' => 'Client CMS (optional)', 'help' => 'D1_CLIENT_CMS'],
+                'mcp_url'       => ['label' => 'MCP URL', 'help' => 'D1_MCP_URL'],
+            ],
+            'required' => ['auth_url', 'client_id', 'client_secret', 'mcp_url'],
+        ],
         'shopify' => [
             'title'  => 'Shopify',
             'fields' => [

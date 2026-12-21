@@ -28,7 +28,7 @@
                     <input type="hidden" name="id" value="<?= $row['id'] ?>">
                     <button class="btn btn-sm btn-outline-success">Test connection</button>
                 </form>
-                <?php if ($row['provider'] !== 'delhivery'): ?>
+                <?php if (in_array($row['provider'], ['shopify', 'woocommerce'], true)): ?>
                     <form method="post" action="/settings/sync" class="d-inline">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
                         <input type="hidden" name="id" value="<?= $row['id'] ?>">

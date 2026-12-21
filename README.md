@@ -277,3 +277,9 @@ An order that is in Shopify but not yet shipped has no AWB, so it simply shows a
 
 A normal **Sync now** only reads orders that changed since the last sync. If you switch a connection to another store, the last-sync time is cleared automatically. To look at the last 30 days again (for example shipments that Delhivery's app added to Shopify earlier), press **Re-check 30 days** next to the Shopify connection in Settings. Orders already in OrderPilot are never duplicated. Shipments appear on the Shipments page after the sync, and **Refresh tracking** there brings their Delhivery stage up to date (it needs the Delhivery token in Settings).
 
+## Delhivery One account connection (first step)
+
+Besides the Delhivery API token, Settings can hold a **Delhivery One (account API)** connection. Its values come from the Delhivery One panel under **Settings > API & MCP Setup** (Auth URL, Realm, Client ID, Client secret, MCP URL). Do not click "Generate new token" there: it switches the old token off immediately. Press **Test connection** on the new row: OrderPilot signs in, opens the MCP session and lists the tools your account has (shipment search, failed deliveries, pickups, wallet and so on). `/settings/delhivery-tools?id=<row id>` shows what each tool accepts (no secrets). The sync that pulls all shipments, failed deliveries and remittance is built on that list, so it follows once the real tool list is known.
+
+Database: run `database/migrations/009_delhivery_one.sql` once (open the `orderpilot` database in phpMyAdmin first, then Import).
+

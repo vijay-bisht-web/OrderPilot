@@ -137,6 +137,7 @@ class SettingsController
         try {
             [$ok, $message] = match ($row['provider']) {
                 'delhivery'   => (new DelhiveryClient($id))->testConnection(),
+                'delhivery_one' => (new DelhiveryOneClient($id))->testConnection(),
                 'shopify'     => (new ShopifyClient($id))->testConnection(),
                 'woocommerce' => (new WooCommerceClient($id))->testConnection(),
             };
@@ -148,6 +149,27 @@ class SettingsController
         Integrations::setStatus($id, ($ok ? 'OK: ' : 'Failed: ') . $message);
         flash($ok ? 'success' : 'danger', $row['label'] . ': ' . $message);
         redirect('/settings');
+    }
+
+    /** Shows the tools Delhivery One offers this account and the fields each accepts (no secrets), so the sync can be built on facts. */
+    public function delhiveryTools(): void
+    {
+        $id  = (int) ($_GET['id'] ?? 0);
+        $row = Integrations::row($id);
+
+        if (!$row || $row['provider'] !== 'delhivery_one') {
+            redirect('/settings');
+        }
+
+        try {
+            $tools = (new DelhiveryOneClient($id))->listTools();
+            $error = '';
+        } catch (Throwable $exception) {
+            $tools = [];
+            $error = $exception->getMessage();
+        }
+
+        view('delhivery_tools', compact('row', 'tools', 'error'));
     }
 
     /** Runs one store sync right now (the worker does the same on a schedule). */

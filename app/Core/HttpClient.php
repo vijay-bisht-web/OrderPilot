@@ -35,7 +35,9 @@ class HttpClient
             $headers[] = 'Content-Type: application/x-www-form-urlencoded';
         }
 
-        $headers[] = 'Accept: application/json';
+        if (!preg_grep('/^accept:/i', $headers)) {
+            $headers[] = 'Accept: application/json';
+        }
         $retries   = (int) ($options['retries'] ?? 2);
         $started   = microtime(true);
         $attempt   = 0;

@@ -1051,6 +1051,35 @@ foreach ($cases as [$want, $status, $code, $shipped, $delivered, $rto, $cancelle
 check('every Delhivery status lands in the right stage, in PHP and in SQL' . $stageDetail, $stageOk);
 $db->exec("DELETE FROM shipments WHERE awb_number LIKE 'STG%'");
 
+// ---- Delhivery One account API: sign in, open the MCP session, list tools, call one ----
+Integrations::save(null, 'delhivery_one', 'Delhivery One', ['auth_url' => 'https://auth.example.com', 'realm' => 'acme', 'client_id' => 'cid', 'client_secret' => 'sec', 'mcp_url' => 'https://mcp.example.com/mcp'], true);
+$d1Id = (int) scalar("SELECT id FROM integrations WHERE provider = 'delhivery_one' ORDER BY id DESC LIMIT 1");
+$d1Seen = [];
+HttpClient::$fake = function (array $r) use (&$d1Seen) {
+    $body = json_decode((string) $r['body'], true) ?: [];
+    if (str_contains($r['url'], 'openid-connect/token')) {
+        $d1Seen['tokenUrl'] = $r['url']; parse_str((string) $r['body'], $form); $d1Seen['grant'] = $form['grant_type'] ?? '';
+        return ['status' => 200, 'body' => json_encode(['access_token' => 'tok123', 'expires_in' => 300])];
+    }
+    $d1Seen['auth'][] = implode('|', preg_grep('/^authorization:/i', $r['headers'])); $d1Seen['accepts'][] = count(preg_grep('/^accept:/i', $r['headers']));
+    return match ($body['method'] ?? '') {
+        'initialize'                => ['status' => 200, 'headers' => ['mcp-session-id' => 'sess9'], 'body' => json_encode(['jsonrpc' => '2.0', 'id' => $body['id'], 'result' => ['protocolVersion' => '2025-03-26']])],
+        'notifications/initialized' => ['status' => 202, 'body' => ''],
+        'tools/list'                => ['status' => 200, 'body' => "event: message\ndata: " . json_encode(['jsonrpc' => '2.0', 'id' => $body['id'], 'result' => ['tools' => [
+                                          ['name' => 'shipment-search', 'description' => 'Search shipments', 'inputSchema' => ['type' => 'object', 'properties' => ['status' => ['type' => 'string']], 'required' => []]],
+                                          ['name' => 'list-exceptions', 'description' => 'NDR list', 'inputSchema' => ['type' => 'object']]]]]) . "\n\n"],
+        'tools/call'                => ['status' => 200, 'body' => json_encode(['jsonrpc' => '2.0', 'id' => $body['id'], 'result' => ['content' => [['type' => 'text', 'text' => '{"shipments":[{"awb":"123"}]}']]]])],
+        default                     => ['status' => 400, 'body' => 'bad'],
+    };
+};
+[$d1Ok, $d1Msg] = (new DelhiveryOneClient($d1Id))->testConnection();
+check('Delhivery One signs in with client credentials at the realm address', ($d1Seen['tokenUrl'] ?? '') === 'https://auth.example.com/realms/acme/protocol/openid-connect/token' && $d1Seen['grant'] === 'client_credentials');
+check('Delhivery One lists its tools (also from a one-event stream) and says their names', $d1Ok && str_contains($d1Msg, 'shipment-search') && str_contains($d1Msg, 'list-exceptions'), $d1Msg);
+check('the token is sent as a Bearer and only one Accept header goes out', in_array('Authorization: Bearer tok123', $d1Seen['auth'] ?? [], true) && max($d1Seen['accepts']) === 1);
+$d1Call = (new DelhiveryOneClient($d1Id))->call('shipment-search', ['status' => 'RTO']);
+check('a tool call returns its JSON answer', ($d1Call['shipments'][0]['awb'] ?? '') === '123');
+$db->exec("DELETE FROM integrations WHERE provider = 'delhivery_one'");
+
 HttpClient::$fake = null;
 $db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
 $db->exec('DELETE FROM product_push');
