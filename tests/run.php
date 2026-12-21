@@ -1078,6 +1078,50 @@ check('Delhivery One lists its tools (also from a one-event stream) and says the
 check('the token is sent as a Bearer and only one Accept header goes out', in_array('Authorization: Bearer tok123', $d1Seen['auth'] ?? [], true) && max($d1Seen['accepts']) === 1);
 $d1Call = (new DelhiveryOneClient($d1Id))->call('shipment-search', ['status' => 'RTO']);
 check('a tool call returns its JSON answer', ($d1Call['shipments'][0]['awb'] ?? '') === '123');
+
+// ---- Delhivery One shipment sync: status mapping, matching by order number, no invented orders ----
+$map = fn (array $r) => DelhiveryOneSync::tracking($r + ['awb_number' => 'A1']);
+check('READY_TO_SHIP / Manifested stays "ready"', $map(['shipment_status' => 'READY_TO_SHIP', 'unmapped_shipment_status' => 'Manifested', 'package_status_type' => 'UD'])['status'] === 'Manifested');
+check('DELIVERED becomes a DL scan at the delivered time', ($t = $map(['shipment_status' => 'DELIVERED', 'unmapped_shipment_status' => 'Delivered', 'delivered_date' => 1782000000000, 'updated_at' => 1782100000000]))['type'] === 'DL' && $t['at'] === date('Y-m-d H:i:s', 1782000000));
+check('an RTO status becomes an RT scan', $map(['shipment_status' => 'SHIPPED', 'unmapped_shipment_status' => 'RTO In Transit', 'package_status_type' => 'UD'])['type'] === 'RT');
+check('CANCELLED becomes a CN scan', $map(['shipment_status' => 'CANCELLED'])['type'] === 'CN');
+
+$d1Order = (int) scalar('SELECT id FROM orders ORDER BY id LIMIT 1');
+$db->prepare('DELETE FROM shipments WHERE order_id = ?')->execute([$d1Order]);
+$db->prepare("UPDATE orders SET external_ref = 'BZ_T9', status = 'pending' WHERE id = ?")->execute([$d1Order]);
+$rowOk = ['awb_number' => 'D1AWB1', 'order_number' => 'BZ_T9', 'shipment_status' => 'SHIPPED', 'unmapped_shipment_status' => 'In Transit', 'package_status_type' => 'UD', 'nsl_code' => 'X-PPOM', 'destination' => 'Ludhiana', 'updated_at' => 1782000000000, 'last_update' => 'Arrived at hub'];
+check('a new Delhivery shipment is created for the matching order', DelhiveryOneSync::apply($db, 1, $rowOk) === 'created' && scalar('SELECT COUNT(*) FROM shipments WHERE awb_number = ?', ['D1AWB1']) == 1);
+$d1Ship = $db->query("SELECT * FROM shipments WHERE awb_number = 'D1AWB1'")->fetch();
+check('it lands in the In transit stage and the order is shipped', ShipmentService::stage($d1Ship) === 'transit' && scalar('SELECT status FROM orders WHERE id = ?', [$d1Order]) === 'shipped');
+check('the same AWB again only updates', DelhiveryOneSync::apply($db, 1, $rowOk + []) === 'updated' && scalar('SELECT COUNT(*) FROM shipments WHERE awb_number = ?', ['D1AWB1']) == 1);
+$delivered = array_merge($rowOk, ['shipment_status' => 'DELIVERED', 'unmapped_shipment_status' => 'Delivered', 'delivered_date' => 1782200000000]);
+DelhiveryOneSync::apply($db, 1, $delivered);
+check('delivered moves the order to delivered and the stage to Delivered', scalar('SELECT status FROM orders WHERE id = ?', [$d1Order]) === 'delivered' && ShipmentService::stage($db->query("SELECT * FROM shipments WHERE awb_number = 'D1AWB1'")->fetch()) === 'delivered');
+check('a shipment whose order is not here is reported, not invented', DelhiveryOneSync::apply($db, 1, ['awb_number' => 'D1AWB2', 'order_number' => 'NOPE-1', 'shipment_status' => 'SHIPPED']) === 'unmatched' && scalar('SELECT COUNT(*) FROM shipments WHERE awb_number = ?', ['D1AWB2']) == 0);
+$db->prepare('DELETE FROM shipments WHERE order_id = ?')->execute([$d1Order]);
+$db->prepare('UPDATE orders SET external_ref = NULL WHERE id = ?')->execute([$d1Order]);
+
+// the whole run: pages through shipment-search and sends the client id and the date filter
+$db->exec("DELETE FROM integrations WHERE provider = 'delhivery_one'");
+Integrations::save(null, 'delhivery_one', 'Delhivery One', ['auth_url' => 'https://auth.example.com', 'realm' => 'acme', 'client_id' => 'cid', 'client_secret' => 'sec', 'client_cms' => 'cms::client::abc', 'mcp_url' => 'https://mcp.example.com/mcp'], true);
+$db->prepare("UPDATE orders SET external_ref = 'BZ_T9', status = 'pending' WHERE id = ?")->execute([$d1Order]);
+$d1Args = null;
+HttpClient::$fake = function (array $r) use (&$d1Args, $rowOk) {
+    $body = json_decode((string) $r['body'], true) ?: [];
+    if (str_contains($r['url'], 'openid-connect/token')) { return ['status' => 200, 'body' => json_encode(['access_token' => 't', 'expires_in' => 300])]; }
+    return match ($body['method'] ?? '') {
+        'initialize'                => ['status' => 200, 'body' => json_encode(['jsonrpc' => '2.0', 'id' => $body['id'], 'result' => []])],
+        'notifications/initialized' => ['status' => 202, 'body' => ''],
+        'tools/call'                => (function () use ($body, &$d1Args, $rowOk) { $d1Args = $body['params']['arguments']; return ['status' => 200, 'body' => json_encode(['jsonrpc' => '2.0', 'id' => $body['id'], 'result' => ['structuredContent' => ['results' => [$rowOk, ['awb_number' => 'D1AWB3', 'order_number' => 'GHOST', 'shipment_status' => 'SHIPPED']]]]])]; })(),
+        default                     => ['status' => 400, 'body' => 'bad'],
+    };
+};
+$runOut = DelhiveryOneSync::run($db, 30);
+check('the run reads, creates and lists what has no order', $runOut['fetched'] === 2 && $runOut['created'] === 1 && $runOut['unmatched'] === ['GHOST'], json_encode($runOut));
+check('it sends the client id, FORWARD only and a date filter', ($d1Args['x-hq-client-id'] ?? '') === 'cms::client::abc' && $d1Args['filter_shipment_type'] === ['FORWARD'] && ($d1Args['range_updated_at'][0]['op'] ?? '') === 'GTE' && $d1Args['page'] === 1);
+check('the old tracking refresh leaves Delhivery One shipments alone', !str_contains(json_encode(ShipmentService::refresh($db)), 'D1AWB1'));
+$db->prepare('DELETE FROM shipments WHERE order_id = ?')->execute([$d1Order]);
+$db->prepare('UPDATE orders SET external_ref = NULL WHERE id = ?')->execute([$d1Order]);
 $db->exec("DELETE FROM integrations WHERE provider = 'delhivery_one'");
 
 HttpClient::$fake = null;

@@ -151,6 +151,23 @@ class SettingsController
         redirect('/settings');
     }
 
+    /** Reads shipments from the Delhivery One account now (30 days back, or since the last run). */
+    public function delhiverySync(): void
+    {
+        checkCsrf();
+        set_time_limit(300);
+        logActivity('integration_sync', 'integration', (int) ($_POST['id'] ?? 0));
+
+        try {
+            $result = DelhiveryOneSync::run(getConnection(), isset($_POST['days']) ? (int) $_POST['days'] : null);
+            flash($result['unmatched'] ? 'warning' : 'success', 'Delhivery One: ' . $result['message']);
+        } catch (Throwable $exception) {
+            flash('danger', 'Delhivery One: ' . $exception->getMessage());
+        }
+
+        redirect('/settings');
+    }
+
     /** Shows the tools Delhivery One offers this account and the fields each accepts (no secrets), so the sync can be built on facts. */
     public function delhiveryTools(): void
     {

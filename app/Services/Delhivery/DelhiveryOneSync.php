@@ -1,0 +1,165 @@
+<?php
+
+/**
+ * Brings every shipment from the Delhivery One account into OrderPilot, whether or not the order came through Shopify.
+ *
+ * It asks the "shipment-search" tool for shipments changed since the last run (newest first, 50 at a time). For each one:
+ *   - the order is found by its number (the Shopify order name is kept as the order's reference, for example BZ_9413);
+ *   - a shipment with that AWB is created if OrderPilot does not have it yet;
+ *   - the parcel's status goes through ShipmentService::applyTracking(), the same code the older tracking uses, so the
+ *     order moves to shipped, delivered or returned the same way and failed deliveries open a case on the NDR page.
+ * Shipments whose order is not in OrderPilot are counted and listed in the message, never invented.
+ */
+class DelhiveryOneSync
+{
+    private const PAGE_SIZE = 50;
+    private const MAX_PAGES = 40;
+
+    /** @return array{fetched: int, created: int, updated: int, unmatched: list<string>, message: string} */
+    public static function run(PDO $db, ?int $days = null): array
+    {
+        $active = Integrations::active('delhivery_one');
+
+        if (!$active) {
+            return ['fetched' => 0, 'created' => 0, 'updated' => 0, 'unmatched' => [], 'message' => 'Delhivery One is not connected.'];
+        }
+
+        $id     = $active['id'];
+        $cms    = trim((string) ($active['config']['client_cms'] ?? ''));
+
+        if ($cms === '') {
+            throw new RuntimeException('Add the Client CMS value (D1_CLIENT_CMS, it looks like cms::client::...) to the Delhivery One connection first.');
+        }
+
+        $client = new DelhiveryOneClient($id);
+        $since  = $days !== null
+            ? strtotime('-' . max(1, min(120, $days)) . ' days')
+            : ($active['row']['last_synced_at'] ? strtotime($active['row']['last_synced_at'] . ' -15 minutes') : strtotime('-30 days'));
+        $started = date('Y-m-d H:i:s');
+
+        $out = ['fetched' => 0, 'created' => 0, 'updated' => 0, 'unmatched' => [], 'message' => ''];
+
+        for ($page = 1; $page <= self::MAX_PAGES; $page++) {
+            $data = $client->call('shipment-search', [
+                'x-hq-client-id'       => $cms,
+                'search_on'            => ['wbn'],
+                'search_term'          => '',
+                'page_size'            => self::PAGE_SIZE,
+                'page'                 => $page,
+                'filter_shipment_type' => ['FORWARD'],
+                'sorting'              => [['field' => 'updated_at', 'direction' => 'DESC']],
+                'range_updated_at'     => [['op' => 'GTE', 'value' => date('Y-m-d\TH:i:s', $since) . '+05:30']],
+            ]);
+
+            $rows = $data['results'] ?? [];
+
+            foreach ($rows as $row) {
+                $out['fetched']++;
+                $result = self::apply($db, $id, $row);
+
+                if ($result === 'created') {
+                    $out['created']++;
+                } elseif ($result === 'updated') {
+                    $out['updated']++;
+                } elseif ($result === 'unmatched') {
+                    $out['unmatched'][] = (string) ($row['order_number'] ?? $row['awb_number'] ?? '?');
+                }
+            }
+
+            if (count($rows) < self::PAGE_SIZE) {
+                break;
+            }
+        }
+
+        $db->prepare('UPDATE integrations SET last_synced_at = ? WHERE id = ?')->execute([$started, $id]);
+
+        $out['message'] = sprintf('%d shipment(s) read from Delhivery: %d new here, %d updated%s.', $out['fetched'], $out['created'], $out['updated'],
+            $out['unmatched'] ? ', ' . count($out['unmatched']) . ' with no matching order in OrderPilot (' . implode(', ', array_slice($out['unmatched'], 0, 8)) . (count($out['unmatched']) > 8 ? ', ...' : '') . ')' : '');
+        Integrations::setStatus($id, 'OK: ' . $out['message']);
+
+        return $out;
+    }
+
+    /** @return string created, updated, unmatched or skipped */
+    public static function apply(PDO $db, int $integrationId, array $row): string
+    {
+        $awb = trim((string) ($row['awb_number'] ?? ''));
+
+        if ($awb === '') {
+            return 'skipped';
+        }
+
+        $find = $db->prepare('SELECT * FROM shipments WHERE awb_number = ?');
+        $find->execute([$awb]);
+        $shipment = $find->fetch();
+        $result   = 'updated';
+
+        if (!$shipment) {
+            $orderId = self::orderId($db, (string) ($row['order_number'] ?? ''));
+
+            if (!$orderId) {
+                return 'unmatched';
+            }
+
+            if (OrderService::hasActiveShipment($db, $orderId)) {
+                return 'skipped';   // the order already has a live parcel with another AWB; never two at once
+            }
+
+            $db->prepare("INSERT INTO shipments (order_id, integration_id, courier, awb_number, status) VALUES (?, ?, 'delhivery', ?, 'Manifested')")
+               ->execute([$orderId, $integrationId, $awb]);
+            $find->execute([$awb]);
+            $shipment = $find->fetch();
+            $result   = 'created';
+        }
+
+        ShipmentService::applyTracking($db, $shipment, self::tracking($row));
+
+        return $result;
+    }
+
+    /** Matches the order by its number, or by the store reference (the Shopify order name, with or without a leading #). */
+    private static function orderId(PDO $db, string $number): ?int
+    {
+        $number = trim($number);
+
+        if ($number === '') {
+            return null;
+        }
+
+        $statement = $db->prepare('SELECT id FROM orders WHERE order_number = ? OR external_ref IN (?, ?) ORDER BY id DESC LIMIT 1');
+        $statement->execute([$number, $number, '#' . ltrim($number, '#')]);
+        $id = $statement->fetchColumn();
+
+        return $id ? (int) $id : null;
+    }
+
+    /** One shipment-search result in the shape ShipmentService::applyTracking() expects. */
+    public static function tracking(array $row): array
+    {
+        $shipment = strtoupper((string) ($row['shipment_status'] ?? ''));
+        $text     = trim((string) ($row['unmapped_shipment_status'] ?? '')) ?: ucwords(strtolower(str_replace('_', ' ', $shipment)));
+        $type     = strtoupper((string) ($row['package_status_type'] ?? ''));
+
+        if ($shipment === 'DELIVERED') {
+            $type = 'DL';
+        } elseif ($shipment === 'CANCELLED') {
+            $type = 'CN';
+        } elseif (str_contains($shipment, 'RTO') || str_contains(strtoupper($text), 'RTO')) {
+            $type = 'RT';
+        }
+
+        $when = static fn ($ms): ?string => is_numeric($ms) && (float) $ms > 0 ? date('Y-m-d H:i:s', (int) round((float) $ms / 1000)) : null;
+        $at   = ($type === 'DL' ? $when($row['delivered_date'] ?? 0) : null) ?: $when($row['updated_at'] ?? 0);
+
+        return [
+            'awb'          => (string) $row['awb_number'],
+            'status'       => $text,
+            'type'         => $type,
+            'code'         => (string) ($row['nsl_code'] ?? ''),
+            'location'     => (string) ($row['destination'] ?? ''),
+            'at'           => $at,
+            'instructions' => (string) ($row['last_update'] ?? $row['remarks'] ?? ''),
+            'scans'        => [],
+        ];
+    }
+}

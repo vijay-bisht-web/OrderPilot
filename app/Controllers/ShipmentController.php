@@ -102,6 +102,14 @@ class ShipmentController
 
         $summary = ShipmentService::refresh($db, $ids);
 
+        if ($ids === null && Integrations::active('delhivery_one')) {   // "Refresh tracking (all)" also reads the Delhivery One account
+            try {
+                flash('success', 'Delhivery One: ' . DelhiveryOneSync::run($db, 7)['message']);
+            } catch (Throwable $exception) {
+                flash('danger', 'Delhivery One: ' . $exception->getMessage());
+            }
+        }
+
         foreach ($summary['errors'] as $error) {
             flash('danger', $error);
         }

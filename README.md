@@ -283,3 +283,7 @@ Besides the Delhivery API token, Settings can hold a **Delhivery One (account AP
 
 Database: run `database/migrations/009_delhivery_one.sql` once (open the `orderpilot` database in phpMyAdmin first, then Import).
 
+### Delhivery One sync (all shipments, whether or not Shopify sent them)
+
+On the Delhivery One row in Settings, **Sync shipments** reads shipments changed since the last run from Delhivery's `shipment-search` tool (newest first), and **Re-check 30 days** reads the last 30 days again. The worker and the Shipments page's **Refresh tracking (all)** do the same. Each parcel is matched to an order by its order number (or the Shopify order name saved as the order's reference), created as a shipment if new, and its status moves the order to shipped, delivered or returned exactly like the older tracking. Shipments whose order is not in OrderPilot are listed in the message and not invented. The Client CMS value (`D1_CLIENT_CMS`) is required. Not built yet: failed-delivery actions through Delhivery One, pickups and wallet, and COD remittance (the tool list has no remittance tool, so that needs Delhivery's remittance report file).
+

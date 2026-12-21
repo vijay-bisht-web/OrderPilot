@@ -287,7 +287,8 @@ class ShipmentService
     {
         $sql = "SELECT * FROM shipments
                 WHERE awb_number IS NOT NULL AND cancelled_at IS NULL AND delivered_at IS NULL
-                  AND rto_status <> 'received' AND created_at > (NOW() - INTERVAL 120 DAY)";
+                  AND rto_status <> 'received' AND created_at > (NOW() - INTERVAL 120 DAY)
+                  AND (integration_id IS NULL OR integration_id NOT IN (SELECT id FROM integrations WHERE provider = 'delhivery_one'))";
         $params = [];
 
         if ($shipmentIds !== null) {

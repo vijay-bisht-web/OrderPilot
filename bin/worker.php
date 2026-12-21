@@ -38,6 +38,14 @@ if (in_array($task, ['track', 'all'], true)) {
     foreach ($summary['errors'] as $error) {
         echo "  problem: $error\n";
     }
+
+    if (Integrations::active('delhivery_one')) {
+        try {
+            echo date('H:i:s') . ' Delhivery One: ' . DelhiveryOneSync::run($db)['message'] . "\n";
+        } catch (Throwable $exception) {
+            echo '  problem: Delhivery One: ' . $exception->getMessage() . "\n";
+        }
+    }
 }
 
 if (in_array($task, ['sync', 'all'], true)) {

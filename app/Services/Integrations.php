@@ -39,7 +39,7 @@ class Integrations
                 'realm'         => ['label' => 'Realm', 'help' => 'D1_REALM (leave empty if the Auth URL already ends in /token).'],
                 'client_id'     => ['label' => 'Client ID', 'help' => 'D1_CLIENT_ID'],
                 'client_secret' => ['label' => 'Client secret', 'secret' => true, 'help' => 'D1_CLIENT_SECRET'],
-                'client_cms'    => ['label' => 'Client CMS (optional)', 'help' => 'D1_CLIENT_CMS'],
+                'client_cms'    => ['label' => 'Client CMS', 'help' => 'D1_CLIENT_CMS (looks like cms::client::...). Needed to read shipments.'],
                 'mcp_url'       => ['label' => 'MCP URL', 'help' => 'D1_MCP_URL'],
             ],
             'required' => ['auth_url', 'client_id', 'client_secret', 'mcp_url'],
