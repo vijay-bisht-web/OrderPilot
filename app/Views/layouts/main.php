@@ -24,6 +24,7 @@ $menu = [
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#D9FAF6">
     <meta name="robots" content="noindex, nofollow">
+    <meta name="csrf" content="<?= e($_SESSION['csrf'] ?? '') ?>">
     <title>OrderPilot</title>
     <link href="<?= asset('vendor/bootstrap/bootstrap.min.css') ?>" rel="stylesheet">
     <link href="<?= asset('css/app.css') ?>" rel="stylesheet">
@@ -126,5 +127,6 @@ $menu = [
     <script src="<?= asset('vendor/bootstrap/bootstrap.bundle.min.js') ?>"></script>
     <script src="<?= asset('js/ui.js') ?>"></script>
     <script src="<?= asset('js/motion.js') ?>"></script>
+    <script src="<?= asset('js/sync.js') ?>"></script>
 </body>
 </html>

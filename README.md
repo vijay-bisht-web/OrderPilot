@@ -60,6 +60,8 @@ schtasks /Create /SC MINUTE /MO 30 /TN "OrderPilot track" /TR "C:\xampp\php\php.
 schtasks /Create /SC MINUTE /MO 15 /TN "OrderPilot sync"  /TR "C:\xampp\php\php.exe C:\xampp\htdocs\OrderPilot\bin\worker.php sync"
 ```
 
+**You do not need Task Scheduler.** While OrderPilot is open in a browser it checks every 5 minutes whether a sync is due and runs it by itself (stores, Delhivery One, tracking, stock and product pushes). The **Sync now** button on the Orders page forces one. Only one sync runs at a time, so several tabs or users are safe. This works on any hosting. The worker below is only for syncing while nobody has OrderPilot open.
+
 `php bin\worker.php all` runs both once by hand. On Linux use cron with the same commands.
 The Shipments page also has a **Refresh tracking** button.
 

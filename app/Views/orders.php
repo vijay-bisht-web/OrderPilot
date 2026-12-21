@@ -27,6 +27,10 @@ $breakdown = function (array $order) use ($items, $company) {
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1 class="h4 mb-0">Orders</h1>
     <div class="d-flex gap-2 align-items-center">
+        <?php $lastSync = AutoSync::lastRun(); ?>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="syncNow" title="<?= $lastSync ? 'Last synced ' . date('H:i', $lastSync) : 'Not synced yet' ?>">
+            <span class="sync-icon"><?= icon('refresh', 16) ?></span> <span class="sync-label">Sync now</span>
+        </button>
         <?php $bulkType = 'orders'; require __DIR__ . '/partials/bulk_tools.php'; ?>
         <a href="/orders/new" class="btn btn-primary btn-sm"><?= icon('plus', 16) ?> New order</a>
     </div>

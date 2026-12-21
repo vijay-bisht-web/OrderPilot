@@ -125,6 +125,7 @@ $page('POST', '/security/block', 'SecurityController', 'block');
 $page('POST', '/settings/save', 'SettingsController', 'save');
 $page('POST', '/settings/test', 'SettingsController', 'test');
 $page('POST', '/settings/sync', 'SettingsController', 'sync');
+$page('POST', '/sync/run', 'SyncController', 'run');
 $page('GET', '/settings/delhivery-tools', 'SettingsController', 'delhiveryTools');
 $page('POST', '/settings/delhivery-sync', 'SettingsController', 'delhiverySync');
 $page('POST', '/settings/delete', 'SettingsController', 'delete');

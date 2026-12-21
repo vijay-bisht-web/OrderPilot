@@ -1124,6 +1124,26 @@ $db->prepare('DELETE FROM shipments WHERE order_id = ?')->execute([$d1Order]);
 $db->prepare('UPDATE orders SET external_ref = NULL WHERE id = ?')->execute([$d1Order]);
 $db->exec("DELETE FROM integrations WHERE provider = 'delhivery_one'");
 
+// ---- Automatic sync ----
+$stampFile = ROOT_PATH . '/storage/logs/autosync.stamp';
+@unlink($stampFile);
+check('auto sync is due when it never ran', AutoSync::due());
+$db->exec("DELETE FROM integrations");
+check('auto sync knows when nothing is connected', !AutoSync::hasConnections());
+$autoRun = AutoSync::run($db);
+check('auto sync runs and reports', $autoRun['ran'] === true && $autoRun['new'] === 0, json_encode($autoRun));
+check('auto sync is not due right after a run', !AutoSync::due());
+touch($stampFile, time() - AutoSync::EVERY - 5);
+check('auto sync is due again after the wait', AutoSync::due());
+// A second connection holds the lock, as another browser tab's sync would: this run must step aside
+$other = new PDO(sprintf('mysql:host=%s;dbname=%s', env('DB_HOST', '127.0.0.1'), env('DB_NAME', 'orderpilot')), env('DB_USER', 'root'), env('DB_PASS', ''));
+$other->query("SELECT GET_LOCK('orderpilot_autosync', 0)");
+$busy = AutoSync::run($db);
+check('auto sync steps aside while another sync is running', $busy['ran'] === false && !empty($busy['busy']), json_encode($busy));
+$other->query("DO RELEASE_LOCK('orderpilot_autosync')");
+check('auto sync runs again once the lock is free', AutoSync::run($db)['ran'] === true);
+@unlink($stampFile);
+
 HttpClient::$fake = null;
 $db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
 $db->exec('DELETE FROM product_push');
