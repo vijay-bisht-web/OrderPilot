@@ -651,7 +651,7 @@ html.theme-anim *, html.theme-anim *::before, html.theme-anim *::after {
     html[data-theme="dark"] .input-group-text { background: rgba(255, 255, 255, .06); color: var(--ink-2); }
     html[data-theme="dark"] .form-check-input { background-color: rgba(255, 255, 255, .08); border-color: var(--line-strong); }
     html[data-theme="dark"] .form-check-input:checked { background-color: var(--accent); border-color: var(--accent); }
-    html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(.8); }
+    html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(.8); }   /* kept for any date box the picker has not taken over */
 
     /* badges and alerts */
     html[data-theme="dark"] .badge.text-bg-success   { background-color: rgba(67, 209, 160, .16) !important;  color: #7fe6c0 !important; }

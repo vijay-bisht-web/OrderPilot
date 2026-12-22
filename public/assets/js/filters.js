@@ -45,7 +45,7 @@
             var field = event.target;
 
             if (field.tagName === 'SELECT' || field.type === 'date' || field.type === 'checkbox' || field.type === 'radio') { return; }
-            if (field.type === 'hidden' || composing) { return; }
+            if (field.type === 'hidden' || composing || field.hasAttribute('data-dp-text')) { return; }   // dates apply when complete, see datepicker.js
 
             window.clearTimeout(timer);
             timer = window.setTimeout(send, delay);
@@ -54,7 +54,7 @@
         form.addEventListener('change', function (event) {
             var field = event.target;
 
-            if (field.tagName === 'SELECT' || field.type === 'date' || field.type === 'checkbox' || field.type === 'radio') { send(); }
+            if (field.tagName === 'SELECT' || field.type === 'date' || field.classList.contains('dp-value') || field.type === 'checkbox' || field.type === 'radio') { send(); }
         });
     });
 
