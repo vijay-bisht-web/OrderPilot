@@ -91,13 +91,7 @@ $exportQs = queryWith(['page' => null]);
             <?php endforeach; ?>
         </select>
     </div>
-    <div class="f">
-        <select name="per" class="form-select form-select-sm" data-autosubmit aria-label="Rows per page">
-            <?php foreach ($perOptions as $n): ?>
-                <option value="<?= $n ?>" <?= $per === $n ? 'selected' : '' ?>><?= $n ?> per page</option>
-            <?php endforeach; ?>
-        </select>
-    </div>
+        <?= keepPer() ?>
     <div class="act"><button class="btn btn-primary btn-sm">Search</button>
         <?php if ($q !== '' || $status !== ''): ?><a href="/inventory" class="btn btn-outline-secondary btn-sm">Clear</a><?php endif; ?></div>
 </form>

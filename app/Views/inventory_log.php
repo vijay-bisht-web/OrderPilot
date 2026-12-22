@@ -24,6 +24,7 @@ $hasRange = $f['from'] !== '' || $f['to'] !== '';
 </div>
 
 <form method="get" class="filters mt-3" id="logFilters">
+    <?= keepPer() ?>
     <div class="f" style="min-width: 300px">
         <select name="kind" class="form-select form-select-sm" data-autosubmit aria-label="Which changes">
             <?php foreach ($kinds as $key => $k): ?>

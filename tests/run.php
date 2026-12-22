@@ -1175,5 +1175,17 @@ $db->exec('DELETE FROM integrations WHERE provider = \'shopify\'');
 $db->exec('DELETE FROM product_push');
 ProductPush::reset();
 
+// ---- Page sizes and "select all pages" ----
+$_GET = ['per' => '75']; check('page size 75 is accepted', perPage() === 75);
+$_GET = ['per' => '30']; check('an unknown page size falls back to 25', perPage() === 25);
+$_GET = []; check('no page size means 25', perPage() === 25 && keepPer() === '');
+$_GET = ['per' => '50']; check('filter forms keep the chosen page size', str_contains(keepPer(), 'value="50"'));
+$_GET = [];
+$eligibleOrders = (int) scalar("SELECT COUNT(*) FROM orders o WHERE o.status IN ('pending','confirmed','packed') AND NOT EXISTS (SELECT 1 FROM shipments s WHERE s.order_id = o.id AND s.cancelled_at IS NULL AND s.delivered_at IS NULL AND s.rto_status = 'none')");
+check('select-all-pages finds exactly the orders that can still be shipped', count((new OrderController())->shippableIds(100000)) === $eligibleOrders);
+$_GET = ['status' => 'cancelled'];
+check('select-all-pages respects the filter and never offers cancelled orders', (new OrderController())->shippableIds(100) === []);
+$_GET = [];
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

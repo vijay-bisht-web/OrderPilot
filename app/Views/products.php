@@ -86,11 +86,7 @@ $levelIcon = ['good' => 'check', 'short' => 'alert', 'long' => 'alert', 'over' =
 <form method="get" class="filters">
     <input type="hidden" name="filter" value="<?= e($filter) ?>">
     <div class="f q search-box"><?= icon('search', 16) ?><input name="q" class="form-control form-control-sm" placeholder="Search name, SKU or handle" value="<?= e($q) ?>"></div>
-    <div class="f">
-        <select name="per" class="form-select form-select-sm" data-autosubmit aria-label="Products per page">
-            <?php foreach ($perOptions as $n): ?><option value="<?= $n ?>" <?= $per === $n ? 'selected' : '' ?>><?= $n ?> per page</option><?php endforeach; ?>
-        </select>
-    </div>
+    <?= keepPer() ?>
     <div class="act">
         <button class="btn btn-primary btn-sm">Search</button>
         <?php if ($q !== '' || $filter !== ''): ?><a href="/products" class="btn btn-outline-secondary btn-sm">Clear</a><?php endif; ?>

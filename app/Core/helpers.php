@@ -346,3 +346,24 @@ function turnstileEnabled(): bool
 {
     return env('TURNSTILE_SITE_KEY') !== null && env('TURNSTILE_SECRET_KEY') !== null;
 }
+
+
+/** The page sizes offered on every list ("Show 25 50 75 100"). */
+function pageSizes(): array
+{
+    return [25, 50, 75, 100];
+}
+
+/** How many rows to show: the "per" choice from the address, else 25. */
+function perPage(): int
+{
+    $asked = (int) ($_GET['per'] ?? 25);
+
+    return in_array($asked, pageSizes(), true) ? $asked : 25;
+}
+
+/** A hidden "per" field for filter forms, so changing a filter keeps your page size. */
+function keepPer(): string
+{
+    return isset($_GET['per']) ? '<input type="hidden" name="per" value="' . perPage() . '">' : '';
+}

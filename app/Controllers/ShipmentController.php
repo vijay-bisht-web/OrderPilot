@@ -2,6 +2,9 @@
 
 class ShipmentController
 {
+    /** Shipments booked per press: each one is a real Delhivery booking, so batches stay small. */
+    private const BULK_MAX = 50;
+
     /** Labels printed in one go, whatever the selection. */
     private const LABEL_MAX = 200;
 
@@ -48,9 +51,8 @@ class ShipmentController
         $db = getConnection();
         [$base, $pick, $params, $q, $filter] = $this->matching();
 
-        $perOptions = [25, 50, 80, 100];
-        $asked      = (int) ($_GET['per'] ?? 25);
-        $per        = in_array($asked, $perOptions, true) ? $asked : 25;
+        $perOptions = pageSizes();
+        $per        = perPage();
 
         $count = $db->prepare('SELECT COUNT(*) FROM (' . $base . ') x' . $pick);
         $count->execute($params);
@@ -90,10 +92,19 @@ class ShipmentController
     public function bulkCreate(): void
     {
         checkCsrf();
-        $ids = array_slice(array_map('intval', (array) ($_POST['order_ids'] ?? [])), 0, 50);
+        $ids       = array_slice(array_map('intval', (array) ($_POST['order_ids'] ?? [])), 0, self::BULK_MAX);
+        $remaining = 0;
+
+        if (($_POST['all'] ?? '') === '1') {
+            // "Select all pages": every order the Orders filter matches that can still be shipped, a batch at a time
+            $_GET = array_intersect_key($_POST, array_flip(['q', 'status', 'payment', 'source', 'from', 'to']));
+            $found = (new OrderController())->shippableIds(self::BULK_MAX + 1);
+            $ids   = array_slice($found, 0, self::BULK_MAX);
+            $remaining = count($found) > self::BULK_MAX ? 1 : 0;
+        }
 
         if (!$ids) {
-            flash('warning', 'Select at least one order.');
+            flash('warning', ($_POST['all'] ?? '') === '1' ? 'No order in this selection can be shipped (already shipped, cancelled or delivered).' : 'Select at least one order.');
             redirect(backTo('/orders'));
         }
 
@@ -106,7 +117,7 @@ class ShipmentController
             }
         }
 
-        flash($done ? 'success' : 'warning', $done . ' of ' . count($ids) . ' shipment(s) created.');
+        flash($done ? 'success' : 'warning', $done . ' of ' . count($ids) . ' shipment(s) created.' . ($remaining ? ' More orders in your selection are still waiting: press Create shipments again for the next ' . self::BULK_MAX . '.' : ''));
         redirect(backTo('/orders'));
     }
 

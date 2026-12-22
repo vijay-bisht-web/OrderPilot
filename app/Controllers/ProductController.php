@@ -2,15 +2,12 @@
 
 class ProductController
 {
-    private const PER_PAGE = [20, 40, 60];
-
     public function index(string $error = ''): void
     {
         $db     = getConnection();
         $q      = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
         $filter = in_array($_GET['filter'] ?? '', ['ready', 'needs', 'hidden'], true) ? $_GET['filter'] : '';
-        $perRaw = (int) ($_GET['per'] ?? 20);
-        $per    = in_array($perRaw, self::PER_PAGE, true) ? $perRaw : 20;
+        $per    = perPage();
 
         // "SEO ready" = a meta title and a meta description, both of good length (same numbers as app/Core/Seo.php)
         $ready = 'CHAR_LENGTH(COALESCE(p.meta_title, \'\')) BETWEEN ' . Seo::TITLE_MIN . ' AND ' . Seo::TITLE_WARN
@@ -60,7 +57,7 @@ class ProductController
         $company = require ROOT_PATH . '/config/company.php';
 
         view('products', [
-            'products' => $products, 'error' => $error, 'q' => $q, 'filter' => $filter, 'per' => $per, 'perOptions' => self::PER_PAGE,
+            'products' => $products, 'error' => $error, 'q' => $q, 'filter' => $filter, 'per' => $per, 'perOptions' => pageSizes(),
             'total' => $total, 'page' => $page, 'pages' => $pages, 'counts' => $counts, 'store' => (string) ($company['name'] ?? ''),
             'domain' => (string) ($company['website'] ?? 'yourstore.com'),
         ]);

@@ -22,6 +22,7 @@
 </form>
 
 <form method="get" action="/customers" class="d-flex gap-2 mb-3">
+    <?= keepPer() ?>
     <input name="search" class="form-control" placeholder="Search name or phone" value="<?= e($search) ?>">
     <button class="btn btn-outline-primary">Search</button>
 </form>
@@ -38,4 +39,6 @@
         </tr>
     <?php endforeach; ?>
 </table>
+
+<?php require __DIR__ . '/partials/pager.php'; ?>
 <script src="/assets/js/pincode.js"></script>

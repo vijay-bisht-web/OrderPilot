@@ -37,6 +37,7 @@ $breakdown = function (array $order) use ($items, $company) {
 </div>
 
 <form method="get" class="filters">
+    <?= keepPer() ?>
     <div class="f q"><input name="q" class="form-control form-control-sm" placeholder="Order, customer, phone, AWB" value="<?= e($_GET['q'] ?? '') ?>"></div>
     <div class="f">
         <select name="status" class="form-select form-select-sm">
@@ -66,6 +67,7 @@ $breakdown = function (array $order) use ($items, $company) {
     <div class="act"><button class="btn btn-primary btn-sm">Filter</button><a href="/orders" class="btn btn-outline-secondary btn-sm">Clear</a></div>
 </form>
 
+<span id="selMeta" data-sel-total="<?= (int) $total ?>" data-sel-batch="50" hidden></span>
 <form method="post" action="/shipments/bulk-create" id="bulkShip">
     <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
     <input type="hidden" name="back" value="<?= e($_SERVER['REQUEST_URI']) ?>">

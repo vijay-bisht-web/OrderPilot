@@ -13,6 +13,7 @@
 <?php endif; ?>
 
 <form method="get" class="row g-2 mb-3">
+    <?= keepPer() ?>
     <div class="col-md-4"><input name="q" class="form-control" placeholder="AWB, order, name or phone" value="<?= e($q) ?>"></div>
     <div class="col-md-3">
         <select name="filter" class="form-select">

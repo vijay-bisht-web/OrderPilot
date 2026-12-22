@@ -7,7 +7,6 @@
  */
 class InventoryController
 {
-    private const PER_PAGE = [20, 40, 60, 80, 100];
     private const MAX_STOCK = 9999999;
 
     // ---- Listing -------------------------------------------------------------------------------
@@ -63,7 +62,7 @@ class InventoryController
         view('inventory', [
             'rows' => $rows, 'groups' => $groups, 'productTotal' => $productTotal, 'summary' => $summary, 'total' => $total, 'page' => $page, 'pages' => $pages,
             'per' => $per, 'status' => $status, 'q' => $q, 'sort' => $sort, 'undo' => $undo,
-            'lowAt' => InventoryService::lowAt(), 'perOptions' => self::PER_PAGE,
+            'lowAt' => InventoryService::lowAt(), 'perOptions' => pageSizes(),
         ]);
     }
 
@@ -397,11 +396,12 @@ class InventoryController
         $sum->execute($args);
         $sum = $sum->fetch();
 
-        [$page, $offset, $pages] = paginate((int) $sum['n'], 50);
+        $per = perPage();
+        [$page, $offset, $pages] = paginate((int) $sum['n'], $per);
 
         $rows = $db->prepare(
             "SELECT m.created_at, m.change_qty, m.stock_after, m.reason, m.note, m.undone, p.id AS product_id, p.name AS product, v.sku, v.size, v.colour,
-                    a.name AS admin, o.order_number " . self::LOG_FROM . " WHERE $where ORDER BY m.id DESC LIMIT 50 OFFSET $offset"
+                    a.name AS admin, o.order_number " . self::LOG_FROM . " WHERE $where ORDER BY m.id DESC LIMIT $per OFFSET $offset"
         );
         $rows->execute($args);
 
@@ -459,8 +459,7 @@ class InventoryController
         $status = in_array($src['status'] ?? '', ['in', 'low', 'out'], true) ? $src['status'] : '';
         $q      = mb_substr(trim((string) ($src['q'] ?? '')), 0, 100);
         $sort   = in_array($src['sort'] ?? '', ['name', 'stock_asc', 'stock_desc', 'value', 'recent'], true) ? $src['sort'] : 'name';
-        $perRaw = (int) ($src['per'] ?? 20);
-        $per    = in_array($perRaw, self::PER_PAGE, true) ? $perRaw : 20;
+        $per    = perPage();
 
         return [$status, $q, $sort, $per];
     }

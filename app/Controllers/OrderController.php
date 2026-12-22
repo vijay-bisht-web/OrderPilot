@@ -4,8 +4,6 @@ require_once __DIR__ . '/../Services/OrderService.php';
 
 class OrderController
 {
-    private const PER_PAGE = 25;
-
     /** Builds the WHERE part shared by the list and the export from the filter form. */
     private function filters(): array
     {
@@ -44,6 +42,25 @@ class OrderController
         return [implode(' AND ', $where), $params];
     }
 
+    /**
+     * Orders that can still get a courier shipment and match the filter in $_GET: used by "select all pages" on Orders.
+     *
+     * @return int[]
+     */
+    public function shippableIds(int $limit): array
+    {
+        [$where, $params] = $this->filters();
+        $statement = getConnection()->prepare(
+            "SELECT o.id FROM orders o JOIN customers c ON c.id = o.customer_id
+             WHERE $where AND o.status IN ('pending', 'confirmed', 'packed')
+               AND NOT EXISTS (SELECT 1 FROM shipments s WHERE s.order_id = o.id AND s.cancelled_at IS NULL AND s.delivered_at IS NULL AND s.rto_status = 'none')
+             ORDER BY o.id DESC LIMIT " . (int) $limit
+        );
+        $statement->execute($params);
+
+        return array_map('intval', $statement->fetchAll(PDO::FETCH_COLUMN));
+    }
+
     public function index(): void
     {
         $db = getConnection();
@@ -51,7 +68,9 @@ class OrderController
 
         $count = $db->prepare("SELECT COUNT(*) FROM orders o JOIN customers c ON c.id = o.customer_id WHERE $where");
         $count->execute($params);
-        [$page, $offset, $pages] = paginate((int) $count->fetchColumn(), self::PER_PAGE);
+        $total = (int) $count->fetchColumn();
+        $per   = perPage();
+        [$page, $offset, $pages] = paginate($total, $per);
 
         $statement = $db->prepare(
             "SELECT o.*, c.name AS customer_name,
@@ -62,7 +81,7 @@ class OrderController
              FROM orders o
              JOIN customers c ON c.id = o.customer_id
              WHERE $where
-             ORDER BY o.id DESC LIMIT " . self::PER_PAGE . " OFFSET $offset"
+             ORDER BY o.id DESC LIMIT $per OFFSET $offset"
         );
         $statement->execute($params);
         $orders = $statement->fetchAll();
@@ -79,7 +98,7 @@ class OrderController
         $statuses      = OrderService::STATUSES;
         $delhiveryReady = (bool) Integrations::active('delhivery');
 
-        $this->render('orders', compact('orders', 'items', 'company', 'statuses', 'page', 'pages', 'delhiveryReady'));
+        $this->render('orders', compact('orders', 'items', 'company', 'statuses', 'page', 'pages', 'delhiveryReady', 'total', 'per'));
     }
 
     /** One order with its items, payment, shipment tracking and history. */

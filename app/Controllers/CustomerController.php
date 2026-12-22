@@ -7,10 +7,16 @@ class CustomerController
         $search = trim($_GET['search'] ?? '');
         $like   = '%' . $search . '%';
 
-        $statement = getConnection()->prepare(
+        $db    = getConnection();
+        $count = $db->prepare('SELECT COUNT(*) FROM customers WHERE name LIKE ? OR phone LIKE ?');
+        $count->execute([$like, $like]);
+        $per = perPage();
+        [$page, $offset, $pages] = paginate((int) $count->fetchColumn(), $per);
+
+        $statement = $db->prepare(
             'SELECT * FROM customers
              WHERE name LIKE ? OR phone LIKE ?
-             ORDER BY id DESC LIMIT 50'
+             ORDER BY id DESC LIMIT ' . $per . ' OFFSET ' . $offset
         );
         $statement->execute([$like, $like]);
         $customers = $statement->fetchAll();
