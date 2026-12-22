@@ -72,7 +72,7 @@ $breakdown = function (array $order) use ($items, $company) {
 </form>
 
 <div class="d-flex gap-2 mb-2">
-    <button form="bulkShip" class="btn btn-outline-primary btn-sm" <?= $delhiveryReady ? '' : 'disabled title="Connect Delhivery in Settings first"' ?>>Create Delhivery shipments for selected</button>
+    <button form="bulkShip" class="btn btn-outline-primary btn-sm" data-sel-action data-sel-label="Create shipments" <?= $delhiveryReady ? '' : 'disabled title="Connect Delhivery in Settings first"' ?>>Create Delhivery shipments for selected</button>
 </div>
 
 <table class="table table-bordered bg-white align-middle small">

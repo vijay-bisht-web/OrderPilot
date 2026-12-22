@@ -1,5 +1,4 @@
 <div class="d-flex align-items-center gap-2 mb-3">
-    <a href="/settings" class="back-btn" data-back aria-label="Back to the previous page" title="Back"><?= icon('chevron', 18) ?></a>
     <h1 class="h4 mb-0">Delhivery One tools</h1>
 </div>
 <p class="text-muted small">What Delhivery One lets this account ask for. No keys are shown here. Copy this page when you want to share it.</p>

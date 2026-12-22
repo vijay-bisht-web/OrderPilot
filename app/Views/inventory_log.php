@@ -8,8 +8,7 @@ $hasRange = $f['from'] !== '' || $f['to'] !== '';
 ?>
 <div class="page-head">
     <div>
-        <a href="/inventory" class="back-btn" data-back aria-label="Back to the previous page" title="Back"><?= icon('chevron', 18) ?></a>
-        <h1 class="h4 d-inline-block align-middle ms-1">Stock history</h1>
+        <h1 class="h4 mb-0">Stock history</h1>
         <div class="sub">Every stock change: which product and variant, how many, when, and who did it.</div>
     </div>
     <div class="d-flex gap-2 align-items-center flex-wrap">

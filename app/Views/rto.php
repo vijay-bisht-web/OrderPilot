@@ -5,7 +5,7 @@
     <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
 
     <table class="table table-bordered bg-white align-middle small">
-        <tr><th></th><th>AWB</th><th>Order</th><th>Customer</th><th>Items</th><th>Courier status</th><th>RTO state</th></tr>
+        <tr><th><input type="checkbox" data-toggle-all="input[name='ids[]']" aria-label="Select all"></th><th>AWB</th><th>Order</th><th>Customer</th><th>Items</th><th>Courier status</th><th>RTO state</th></tr>
         <?php foreach ($returning as $s): ?>
             <tr>
                 <td><input type="checkbox" name="ids[]" value="<?= $s['id'] ?>"></td>
@@ -22,7 +22,7 @@
 
     <div class="row g-2 mb-4" style="max-width: 640px;">
         <div class="col-12"><textarea name="awbs" class="form-control" rows="2" placeholder="Or paste AWB numbers that arrived (separated by space, comma or new line)"></textarea></div>
-        <div class="col-12"><button class="btn btn-primary">Mark received and restock</button></div>
+        <div class="col-12"><button class="btn btn-primary" data-sel-action data-sel-label="Mark received">Mark received and restock</button></div>
     </div>
 </form>
 

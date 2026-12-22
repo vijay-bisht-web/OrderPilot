@@ -105,6 +105,16 @@ $menu = [
             </header>
 
             <main class="content">
+                <?php
+                // Pages opened from another page get a "<" that goes back to where you came from (the address below is the fallback)
+                $backMap  = ['/orders/view' => '/orders', '/orders/new' => '/orders', '/products/variants' => '/products',
+                             '/inventory/history' => '/inventory', '/inventory/log' => '/inventory', '/settings/edit' => '/settings',
+                             '/settings/unlock' => '/settings', '/settings/delhivery-tools' => '/settings', '/account' => '/', '/security' => '/'];
+                $backHref = $backMap[$path] ?? null;
+                ?>
+                <?php if ($backHref): ?>
+                    <div class="back-row"><a href="<?= e($backHref) ?>" class="back-btn" data-back aria-label="Back to the previous page" title="Back"><?= icon('chevron', 18) ?></a></div>
+                <?php endif; ?>
                 <?php foreach (takeFlash() as $message): ?>
                     <div class="alert alert-<?= e($message['type']) ?>"><?= e($message['message']) ?></div>
                 <?php endforeach; ?>
@@ -130,5 +140,6 @@ $menu = [
     <script src="<?= asset('js/sync.js') ?>"></script>
     <script src="<?= asset('js/datepicker.js') ?>"></script>
     <script src="<?= asset('js/filters.js') ?>"></script>
+    <script src="<?= asset('js/selection.js') ?>"></script>
 </body>
 </html>

@@ -702,3 +702,6 @@ html.theme-anim *, html.theme-anim *::before, html.theme-anim *::after {
     *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
     .btn.is-busy::after { animation-duration: 1.2s !important; animation-iteration-count: infinite !important; }
 }
+
+.back-row { margin: 0 0 10px; }
+.back-row .back-btn { margin-bottom: 0; }
