@@ -69,6 +69,8 @@ class SyncService
             $pushed = self::pushFulfilments($db, $integrationId, $row['provider'], $client);
             $errors = array_merge($errors, $pushed['errors']);
 
+            OrderImporter::alignNumbers($db);
+
             if ($counts['failed'] === 0) {
                 $db->prepare('UPDATE integrations SET last_synced_at = ? WHERE id = ?')->execute([$started, $integrationId]);
             }

@@ -183,9 +183,20 @@ class DelhiveryOneSync
             $result   = 'created';
         }
 
+        self::fixPayment($db, (int) $shipment['order_id'], $row);
         ShipmentService::applyTracking($db, $shipment, self::tracking($row));
 
         return $result;
+    }
+
+    /** Delhivery knows what it collects: a COD parcel is cash on delivery here too, even if the store did not say so. */
+    private static function fixPayment(PDO $db, int $orderId, array $row): void
+    {
+        $mode = strtolower(trim((string) ($row['payment_mode'] ?? $row['payment_type'] ?? '')));
+
+        if (preg_match('/\bcod\b|cash/', $mode) || ($mode === '' && (float) ($row['cod_amount'] ?? 0) > 0)) {
+            $db->prepare("UPDATE payments SET method = 'cod' WHERE order_id = ? AND method = 'prepaid' AND status = 'pending'")->execute([$orderId]);
+        }
     }
 
     /** Matches the order by its number, or by the store reference (the Shopify order name, with or without a leading #). */

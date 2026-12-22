@@ -67,6 +67,20 @@ class OrderImporter
         return !isset($o['status']) || in_array($o['status'], $o['import_statuses'] ?? ['processing', 'on-hold'], true);
     }
 
+    /**
+     * Gives store orders the store's own order number (the Shopify name, for example BZ_9551) instead of our OP-number,
+     * so an order has one number everywhere: Shopify, Delhivery and here. A number that is already taken is left alone.
+     * Pass an order id for one order, or nothing to fix every store order still on an OP- number.
+     */
+    public static function alignNumbers(PDO $db, ?int $orderId = null): void
+    {
+        $db->prepare(
+            "UPDATE IGNORE orders SET order_number = external_ref
+             WHERE source IN ('shopify', 'woocommerce') AND external_ref IS NOT NULL AND external_ref <> ''
+               AND CHAR_LENGTH(external_ref) <= 50 AND order_number <> external_ref" . ($orderId ? ' AND id = ?' : '')
+        )->execute($orderId ? [$orderId] : []);
+    }
+
     private static function updateExisting(PDO $db, array $existing, array $o): string
     {
         if ($o['cancelled'] && !in_array($existing['status'], ['cancelled', 'returned', 'delivered'], true)) {
@@ -145,6 +159,7 @@ class OrderImporter
         }
 
         $db->prepare('UPDATE orders SET order_number = ? WHERE id = ?')->execute(['OP-' . (1000 + $orderId), $orderId]);
+        self::alignNumbers($db, $orderId);   // store orders carry the store's own number (BZ_9551), the same one Delhivery shows
 
         $paid = $o['paid'] && $o['payment_method'] === 'prepaid';
         $db->prepare('INSERT INTO payments (order_id, method, status, amount, paid_at) VALUES (?, ?, ?, ?, ?)')

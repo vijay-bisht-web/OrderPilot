@@ -83,7 +83,7 @@
             <tr><td><?= e($b['status'] ?: '(empty)') ?></td><td><?= e(ShipmentService::STAGES[$b['stage']][0]) ?></td><td class="text-end"><?= (int) $b['n'] ?></td></tr>
         <?php endforeach; ?>
     </table>
-    <p class="small text-muted">Delhivery splits "Ready to ship" and "Ready for pickup"; here both are "Ready to ship". Old shipments only update when Settings > Delhivery One > <strong>Full resync (all)</strong> runs. "Pending AWB" in Delhivery are orders without a shipment yet, so they are not shipments here.</p>
+    <p class="small text-muted">Like Delhivery, "Ready to ship" (AWB made) and "Ready for pickup" (pickup booked) are separate here. Old shipments only update when Settings > Delhivery One > <strong>Full resync (all)</strong> runs. "Pending AWB" in Delhivery are orders without a shipment yet, so they are not shipments here.</p>
 </details>
 
 <div class="card" style="max-width: 560px;">

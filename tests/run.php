@@ -273,6 +273,11 @@ $oldId = (int) scalar("SELECT id FROM orders WHERE source = 'shopify' ORDER BY i
 $db->exec("UPDATE payments SET method = 'prepaid', status = 'pending' WHERE order_id = $oldId");
 OrderImporter::import($db, $integration, 'shopify', $shop);
 check('old prepaid-but-unpaid order is corrected to COD', scalar("SELECT method FROM payments WHERE order_id = $oldId") === 'cod');
+$storeNo = scalar("SELECT order_number FROM orders WHERE id = $oldId");
+check('a store order carries the store number, not an OP- number', $storeNo === $shop['reference'], (string) $storeNo);
+$db->exec("UPDATE orders SET order_number = 'OP-9999' WHERE id = $oldId");
+OrderImporter::alignNumbers($db);
+check('older OP- store orders are renumbered to the store number', scalar("SELECT order_number FROM orders WHERE id = $oldId") === $shop['reference']);
 
 $cancelled = array_merge($shop, ['cancelled' => true]);
 check('store cancellation cancels + restocks', OrderImporter::import($db, $integration, 'shopify', $cancelled) === 'cancelled' && stockOf($v3) === 10 && scalar('SELECT status FROM orders WHERE id = ?', [$imported['id']]) === 'cancelled');
@@ -1112,6 +1117,10 @@ check('the same AWB again only updates', DelhiveryOneSync::apply($db, 1, $rowOk 
 $delivered = array_merge($rowOk, ['shipment_status' => 'DELIVERED', 'unmapped_shipment_status' => 'Delivered', 'delivered_date' => 1782200000000]);
 DelhiveryOneSync::apply($db, 1, $delivered);
 check('delivered moves the order to delivered and the stage to Delivered', scalar('SELECT status FROM orders WHERE id = ?', [$d1Order]) === 'delivered' && ShipmentService::stage($db->query("SELECT * FROM shipments WHERE awb_number = 'D1AWB1'")->fetch()) === 'delivered');
+$db->prepare('DELETE FROM payments WHERE order_id = ?')->execute([$d1Order]);
+$db->prepare("INSERT INTO payments (order_id, method, status, amount) VALUES (?, 'prepaid', 'pending', 100)")->execute([$d1Order]);
+DelhiveryOneSync::apply($db, 1, array_merge($rowOk, ['payment_mode' => 'COD']));
+check('Delhivery saying COD fixes an unpaid prepaid payment', scalar('SELECT method FROM payments WHERE order_id = ?', [$d1Order]) === 'cod');
 check('a shipment whose order is not here is reported, not invented', DelhiveryOneSync::apply($db, 1, ['awb_number' => 'D1AWB2', 'order_number' => 'NOPE-1', 'shipment_status' => 'SHIPPED']) === 'unmatched' && scalar('SELECT COUNT(*) FROM shipments WHERE awb_number = ?', ['D1AWB2']) == 0);
 $db->prepare('DELETE FROM shipments WHERE order_id = ?')->execute([$d1Order]);
 $db->prepare('UPDATE orders SET external_ref = NULL WHERE id = ?')->execute([$d1Order]);

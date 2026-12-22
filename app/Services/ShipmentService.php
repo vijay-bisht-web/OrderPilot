@@ -77,7 +77,7 @@ class ShipmentService
      */
     public const STAGES = [
         'ready'        => ['Ready to ship',   'secondary'],   // AWB exists (Manifested), no pickup yet
-        'pickup'       => ['Out for pickup',  'info'],
+        'pickup'       => ['Ready for pickup', 'info'],   // pickup booked, parcel not collected yet
         'transit'      => ['In transit',      'primary'],     // picked up, on the way
         'out_delivery' => ['Out for delivery', 'primary'],
         'failed'       => ['Failed delivery', 'warning'],     // courier tried and could not hand it over
@@ -89,7 +89,7 @@ class ShipmentService
 
     private const RE_OUT_DELIVERY = 'out for delivery|dispatched';
     private const RE_FAILED       = 'undelivered|attempted';
-    private const RE_PICKUP       = 'out for pickup|pickup (scheduled|requested|assigned)';
+    private const RE_PICKUP       = 'out for pickup|ready for pickup|pickup (scheduled|requested|assigned|booked)';
     // Delhivery says the return parcel reached the seller (it may not be booked back into stock here yet)
     private const RE_RTO_DONE     = 'rto[^a-z]*(delivered|received)|returned to (origin|seller|shipper)';
 
