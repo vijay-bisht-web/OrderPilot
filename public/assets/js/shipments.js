@@ -94,4 +94,21 @@
     });
 
     refresh();
+
+    // After pressing Track the page reloads to the same row: show the result as a small note instead of at the top of the page
+    if (/^#s\d+$/.test(location.hash)) {
+        var note = document.querySelector('main > .alert');
+
+        if (note) {
+            var text = note.textContent.trim();
+            note.remove();
+
+            var box = document.createElement('div');
+            box.className = 'sync-toast show';
+            box.setAttribute('role', 'status');
+            box.textContent = text;
+            document.body.appendChild(box);
+            window.setTimeout(function () { box.remove(); }, 9000);
+        }
+    }
 }());

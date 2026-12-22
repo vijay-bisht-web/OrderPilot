@@ -260,3 +260,4 @@ html[data-theme="dark"] .serp-desc { color: #bdc1c6; }
 .pager-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 24px; }
 .pager-row .per-group { display: flex; align-items: center; gap: 6px; }
 .pager-row .per-label { color: var(--muted); font-size: .85rem; margin-right: 2px; }
+tr:target > td { background: var(--accent-soft); transition: background .4s var(--ease-out); }

@@ -126,6 +126,24 @@ class ShipmentController
 
         $summary = ShipmentService::refresh($db, $ids);
 
+        // Shipments that live in the Delhivery One account are looked up there, one AWB at a time
+        if ($ids !== null && Integrations::active('delhivery_one')) {
+            $one = $db->prepare("SELECT awb_number FROM shipments WHERE id = ? AND awb_number IS NOT NULL AND integration_id IN (SELECT id FROM integrations WHERE provider = 'delhivery_one')");
+            $one->execute([$ids[0]]);
+            $awb = $one->fetchColumn();
+
+            if ($awb) {
+                try {
+                    $found = DelhiveryOneSync::refreshAwbs($db, [(string) $awb]);
+                    flash($found['notFound'] ? 'warning' : 'success', $found['lines'] ? 'Delhivery One, ' . $found['lines'][0] : 'AWB ' . $awb . ' was not found in your Delhivery One account.');
+                } catch (Throwable $exception) {
+                    flash('danger', 'Delhivery One: ' . $exception->getMessage());
+                }
+
+                redirect(backTo('/shipments') . '#s' . $ids[0]);
+            }
+        }
+
         if ($ids === null && Integrations::active('delhivery_one')) {   // "Refresh tracking (all)" also reads the Delhivery One account
             try {
                 flash('success', 'Delhivery One: ' . DelhiveryOneSync::run($db, 7)['message']);
@@ -139,7 +157,7 @@ class ShipmentController
         }
 
         flash('success', 'Checked ' . $summary['checked'] . ' shipment(s); ' . $summary['changed'] . ' changed.');
-        redirect(backTo('/shipments'));
+        redirect(backTo('/shipments') . ($ids ? '#s' . $ids[0] : ''));
     }
 
     public function pickup(): void

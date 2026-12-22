@@ -1134,6 +1134,8 @@ HttpClient::$fake = function (array $r) use (&$d1Args, &$d1Headers, $rowOk) {
 $runOut = DelhiveryOneSync::run($db, 30);
 check('the run reads, creates and lists what has no order', $runOut['fetched'] === 2 && $runOut['created'] === 1 && $runOut['unmatched'] === ['GHOST'], json_encode($runOut));
 check('it sends FORWARD only, flat date filters and the client id only as a header', !isset($d1Args['x-hq-client-id']) && !isset($d1Args['sorting']) && !isset($d1Args['range_updated_at']) && $d1Args['filter_shipment_type'] === ['FORWARD'] && $d1Args['range_updated_at_op'] === 'GTE' && $d1Args['range_dispatch_count_value'] === 0 && $d1Args['field'] === 'updated_at' && $d1Args['page'] === 1 && in_array('x-hq-client-id: cms::client::abc', $d1Headers ?? [], true));
+$trk = DelhiveryOneSync::refreshAwbs($db, ['D1AWB1', 'NOTHERE']);
+check('Track looks single AWBs up in Delhivery One and reports unknown ones', $trk['checked'] === 1 && $trk['notFound'] === ['NOTHERE'] && ($d1Args['search_term'] ?? '') === 'NOTHERE' && count($trk['lines']) === 1, json_encode($trk));
 check('the old tracking refresh leaves Delhivery One shipments alone', !str_contains(json_encode(ShipmentService::refresh($db)), 'D1AWB1'));
 $db->prepare('DELETE FROM shipments WHERE order_id = ?')->execute([$d1Order]);
 $db->prepare('UPDATE orders SET external_ref = NULL WHERE id = ?')->execute([$d1Order]);

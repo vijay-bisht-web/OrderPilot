@@ -42,30 +42,7 @@ class DelhiveryOneSync
         $out = ['fetched' => 0, 'created' => 0, 'updated' => 0, 'unmatched' => [], 'message' => ''];
 
         for ($page = 1; $page <= self::MAX_PAGES; $page++) {
-            // The tool's real input names (from its own schema): flat range_*_op / range_*_value pairs, flat sorting fields, and
-            // x-hq-client-id travels as a header. Ranges we do not want to narrow by start at 1970 so nothing is left out.
-            $never = '1970-01-01T00:00:00+05:30';
-            $data  = $client->call('shipment-search', [
-                'search_on'                        => ['wbn'],
-                'search_term'                      => '',
-                'page_size'                        => self::PAGE_SIZE,
-                'page'                             => $page,
-                'filter_shipment_type'             => ['FORWARD'],
-                'field'                            => 'updated_at',
-                'direction'                        => 'DESC',
-                'op'                               => 'GTE',
-                'value'                            => $never,
-                'range_updated_at_op'              => 'GTE',
-                'range_updated_at_value'           => date('Y-m-d\TH:i:s', $since) . '+05:30',
-                'range_manifested_at_op'           => 'GTE',
-                'range_manifested_at_value'        => $never,
-                'range_estimated_delivery_date_op' => 'GTE',
-                'range_estimated_delivery_date_value' => $never,
-                'range_shipped_at_op'              => 'GTE',
-                'range_shipped_at_value'           => $never,
-                'range_dispatch_count_op'          => 'GTE',
-                'range_dispatch_count_value'       => 0,
-            ]);
+            $data = $client->call('shipment-search', self::searchArgs('', self::PAGE_SIZE, $page, $since));
 
             $rows = $data['results'] ?? [];
 
@@ -92,6 +69,84 @@ class DelhiveryOneSync
         $out['message'] = sprintf('%d shipment(s) read from Delhivery: %d new here, %d updated%s.', $out['fetched'], $out['created'], $out['updated'],
             $out['unmatched'] ? ', ' . count($out['unmatched']) . ' with no matching order in OrderPilot (' . implode(', ', array_slice($out['unmatched'], 0, 8)) . (count($out['unmatched']) > 8 ? ', ...' : '') . ')' : '');
         Integrations::setStatus($id, 'OK: ' . $out['message']);
+
+        return $out;
+    }
+
+    /** The shipment-search input (flat names from the tool's own schema). Ranges we do not narrow by start at 1970 so nothing is left out. */
+    private static function searchArgs(string $term, int $pageSize, int $page, int $since): array
+    {
+        $never = '1970-01-01T00:00:00+05:30';
+
+        return [
+            'search_on'                           => ['wbn'],
+            'search_term'                         => $term,
+            'page_size'                           => $pageSize,
+            'page'                                => $page,
+            'filter_shipment_type'                => ['FORWARD'],
+            'field'                               => 'updated_at',
+            'direction'                           => 'DESC',
+            'op'                                  => 'GTE',
+            'value'                               => $never,
+            'range_updated_at_op'                 => 'GTE',
+            'range_updated_at_value'              => date('Y-m-d\TH:i:s', $since) . '+05:30',
+            'range_manifested_at_op'              => 'GTE',
+            'range_manifested_at_value'           => $never,
+            'range_estimated_delivery_date_op'    => 'GTE',
+            'range_estimated_delivery_date_value' => $never,
+            'range_shipped_at_op'                 => 'GTE',
+            'range_shipped_at_value'              => $never,
+            'range_dispatch_count_op'             => 'GTE',
+            'range_dispatch_count_value'          => 0,
+        ];
+    }
+
+    /**
+     * Looks up specific AWBs in Delhivery One and brings those shipments up to date (the Track button).
+     *
+     * @param string[] $awbs
+     * @return array{checked: int, changed: int, notFound: string[], lines: string[]}
+     */
+    public static function refreshAwbs(PDO $db, array $awbs): array
+    {
+        $active = Integrations::active('delhivery_one');
+        $out    = ['checked' => 0, 'changed' => 0, 'notFound' => [], 'lines' => []];
+
+        if (!$active) {
+            throw new RuntimeException('Delhivery One is not connected.');
+        }
+
+        $client = new DelhiveryOneClient($active['id']);
+
+        foreach (array_slice(array_values(array_unique($awbs)), 0, 40) as $awb) {
+            $data = $client->call('shipment-search', self::searchArgs((string) $awb, 5, 1, 0));
+            $hit  = null;
+
+            foreach ($data['results'] ?? [] as $row) {
+                if ((string) ($row['awb_number'] ?? '') === (string) $awb) {
+                    $hit = $row;
+                    break;
+                }
+            }
+
+            if (!$hit) {
+                $out['notFound'][] = $awb;
+                continue;
+            }
+
+            $before = $db->prepare('SELECT status FROM shipments WHERE awb_number = ?');
+            $before->execute([$awb]);
+            $was = (string) $before->fetchColumn();
+
+            self::apply($db, $active['id'], $hit);
+            $out['checked']++;
+
+            $now = self::tracking($hit)['status'];
+            if ($now !== $was) {
+                $out['changed']++;
+            }
+            $out['lines'][] = "$awb: $now" . ($now !== $was && $was !== '' ? " (was $was)" : '');
+        }
 
         return $out;
     }

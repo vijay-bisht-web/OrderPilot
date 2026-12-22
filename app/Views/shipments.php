@@ -45,7 +45,7 @@
     </tr>
     <?php foreach ($shipments as $s): ?>
         <?php $active = $s['cancelled_at'] === null && $s['delivered_at'] === null && $s['rto_status'] === 'none'; ?>
-        <tr>
+        <tr id="s<?= (int) $s['id'] ?>">
             <td><input type="checkbox" class="pick" value="<?= $s['id'] ?>"></td>
             <td><a href="<?= e(str_replace('{awb}', rawurlencode((string) $s['awb_number']), $trackUrl)) ?>" target="_blank" rel="noopener"><?= e($s['awb_number']) ?></a></td>
             <td><a href="/orders/view?id=<?= $s['order_id'] ?>"><?= e($s['order_number']) ?></a></td>
