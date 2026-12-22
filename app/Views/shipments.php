@@ -58,12 +58,7 @@
             </td>
             <td><?= e($s['last_location'] ?? '') ?><br><span class="text-muted"><?= e($s['last_scan_at'] ?? 'not tracked yet') ?></span></td>
             <td class="text-nowrap">
-                <form method="post" action="/shipments/track" class="d-inline">
-                    <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
-                    <input type="hidden" name="id" value="<?= $s['id'] ?>">
-                    <input type="hidden" name="back" value="<?= e($back) ?>">
-                    <button class="btn btn-sm btn-outline-secondary">Track</button>
-                </form>
+                <a class="btn btn-sm btn-outline-secondary" href="<?= e(str_replace('{awb}', rawurlencode((string) $s['awb_number']), $trackUrl)) ?>" target="_blank" rel="noopener">Track</a>
                 <?php if ($active): ?>
                     <form method="post" action="/shipments/cancel" class="d-inline" data-confirm="Cancel this shipment at Delhivery?">
                         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
