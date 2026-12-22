@@ -37,11 +37,10 @@
         var shown = allPages ? total : ticked;
 
         count.textContent = shown.toLocaleString('en-IN');
-        bar.classList.toggle('has-selection', shown > 0);
-        clear.hidden = shown === 0;
+        bar.classList.toggle('show', shown > 0);    // the little popup only exists while something is ticked
         selAll.hidden = allPages || total === 0 || total === ticked;
 
-        if (head) { head.checked = ticked > 0 && ticked === boxes().length; }
+        if (head) { head.checked = ticked > 0 && ticked === boxes().length; head.indeterminate = ticked > 0 && ticked < boxes().length && !allPages; }
     }
 
     if (allPages) { boxes().forEach(function (box) { box.checked = true; }); if (head) { head.checked = true; } }
@@ -50,6 +49,9 @@
         var target = event.target;
 
         if (target.classList && (target.classList.contains('pick') || target.id === 'pickAll')) {
+            // The top checkbox ticks or unticks this page
+            if (target.id === 'pickAll') { boxes().forEach(function (box) { box.checked = target.checked; }); }
+
             // Changing a tick by hand means "just these", not "everything"
             allPages = false;
             remember();

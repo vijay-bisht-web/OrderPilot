@@ -31,16 +31,16 @@
     <input type="hidden" name="ids" id="labelIds">
 </form>
 
-<div class="sel-bar" id="selBar" data-total="<?= (int) $total ?>" data-labelmax="200">
+<div class="sel-pop" id="selBar" data-total="<?= (int) $total ?>" data-labelmax="200" role="status" aria-live="polite">
     <span class="sel-count"><strong id="selCount">0</strong> selected</span>
     <button type="button" class="btn btn-outline-secondary btn-sm" id="selAll">Select all <?= number_format($total) ?></button>
-    <button type="button" class="btn btn-outline-secondary btn-sm" id="selClear" hidden>Clear selection</button>
-    <button type="button" class="btn btn-outline-primary btn-sm ms-auto" data-print-labels>Print selected labels</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="selClear">Clear</button>
+    <button type="button" class="btn btn-primary btn-sm" data-print-labels>Print labels</button>
 </div>
 
 <table class="table table-bordered bg-white align-middle small">
     <tr>
-        <th><input type="checkbox" data-toggle-all=".pick" id="pickAll" aria-label="Select this page"></th>
+        <th><input type="checkbox" id="pickAll" aria-label="Select this page"></th>
         <th>AWB</th><th>Order</th><th>Customer</th><th>Payment</th><th>Status</th><th>Last update</th><th></th>
     </tr>
     <?php foreach ($shipments as $s): ?>
