@@ -13,7 +13,7 @@
 class DelhiveryOneSync
 {
     private const PAGE_SIZE = 100;
-    private const MAX_PAGES = 30;
+    private const MAX_PAGES = 60;
 
     /** @return array{fetched: int, created: int, updated: int, unmatched: list<string>, message: string} */
     public static function run(PDO $db, ?int $days = null): array
@@ -32,9 +32,11 @@ class DelhiveryOneSync
         }
 
         $client = new DelhiveryOneClient($id);
-        $since  = $days !== null
+        $since  = $days === 0
+            ? 0                                   // 0 = read every shipment Delhivery has, whatever its age
+            : ($days !== null
             ? strtotime('-' . max(1, min(120, $days)) . ' days')
-            : ($active['row']['last_synced_at'] ? strtotime($active['row']['last_synced_at'] . ' -15 minutes') : strtotime('-30 days'));
+            : ($active['row']['last_synced_at'] ? strtotime($active['row']['last_synced_at'] . ' -15 minutes') : strtotime('-30 days')));
         $started = date('Y-m-d H:i:s');
 
         $out = ['fetched' => 0, 'created' => 0, 'updated' => 0, 'unmatched' => [], 'message' => ''];

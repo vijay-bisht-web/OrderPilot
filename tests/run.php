@@ -1047,6 +1047,10 @@ $cases = [
     ['rto',          'RTO In Transit',      null,     '2026-12-01 10:00:00', null, 'in_transit', null],
     ['rto',          'Dispatched',          null,     '2026-12-01 10:00:00', null, 'initiated', null],
     ['rto_done',     'RTO Delivered',       null,     '2026-12-01 10:00:00', null, 'received', null],
+    ['rto_done',     'RTO Delivered',       null,     '2026-12-01 10:00:00', null, 'in_transit', null],
+    ['rto_done',     'RTO - Delivered',     null,     '2026-12-01 10:00:00', null, 'initiated', null],
+    ['rto_done',     'Returned to Origin',  null,     '2026-12-01 10:00:00', null, 'in_transit', null],
+    ['rto',          'RTO Out for Delivery', null,    '2026-12-01 10:00:00', null, 'in_transit', null],
     ['cancelled',    'Manifested',          null,     null, null, 'none', '2026-12-02 09:00:00'],
 ];
 $stageOk = true; $stageDetail = '';

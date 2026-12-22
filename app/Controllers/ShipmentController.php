@@ -18,6 +18,13 @@ class ShipmentController
             array_push($params, "%$q%", "%$q%", "%$q%", "%$q%");
         }
 
+        foreach (['from' => '>=', 'to' => '<='] as $key => $operator) {
+            if ($date = dateParam((string) ($_GET[$key] ?? ''))) {
+                $where[]  = "DATE(COALESCE(s.last_scan_at, s.created_at)) $operator ?";
+                $params[] = $date;
+            }
+        }
+
         if (!isset(ShipmentService::STAGES[$filter])) {
             $filter = '';
         }
@@ -49,10 +56,13 @@ class ShipmentController
         $stageCounts = $db->query('SELECT stage, COUNT(*) AS n FROM (SELECT ' . ShipmentService::stageCase('s') . ' AS stage FROM shipments s) t GROUP BY stage')
                           ->fetchAll(PDO::FETCH_KEY_PAIR);
 
+        // Every status text Delhivery sent, with the stage we put it in: lets you compare with Delhivery's own screen
+        $breakdown = $db->query('SELECT status, stage, COUNT(*) AS n FROM (SELECT s.status, ' . ShipmentService::stageCase('s') . ' AS stage FROM shipments s) t GROUP BY status, stage ORDER BY n DESC LIMIT 60')->fetchAll();
+
         $delhivery = Integrations::active('delhivery');
         $trackUrl  = $delhivery['config']['tracking_url'] ?? 'https://www.delhivery.com/track/package/{awb}';
 
-        view('shipments', compact('shipments', 'q', 'filter', 'page', 'pages', 'delhivery', 'trackUrl', 'stageCounts'));
+        view('shipments', compact('shipments', 'q', 'filter', 'page', 'pages', 'delhivery', 'trackUrl', 'stageCounts', 'breakdown'));
     }
 
     public function create(): void

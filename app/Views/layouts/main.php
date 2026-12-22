@@ -128,5 +128,6 @@ $menu = [
     <script src="<?= asset('js/ui.js') ?>"></script>
     <script src="<?= asset('js/motion.js') ?>"></script>
     <script src="<?= asset('js/sync.js') ?>"></script>
+    <script src="<?= asset('js/filters.js') ?>"></script>
 </body>
 </html>

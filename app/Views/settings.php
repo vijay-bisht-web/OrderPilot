@@ -40,6 +40,12 @@
                         <input type="hidden" name="days" value="30">
                         <button class="btn btn-sm btn-outline-secondary">Re-check 30 days</button>
                     </form>
+                    <form method="post" action="/settings/delhivery-sync" class="d-inline" data-confirm="Read EVERY shipment from Delhivery and bring all statuses up to date? This can take a minute or two.">
+                        <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                        <input type="hidden" name="id" value="<?= $row['id'] ?>">
+                        <input type="hidden" name="days" value="0">
+                        <button class="btn btn-sm btn-outline-secondary">Full resync (all)</button>
+                    </form>
                     <a class="btn btn-sm btn-outline-secondary" href="/settings/delhivery-tools?id=<?= $row['id'] ?>">Tools</a>
                 <?php endif; ?>
                 <?php if (in_array($row['provider'], ['shopify', 'woocommerce'], true)): ?>

@@ -22,7 +22,9 @@
             <?php endforeach; ?>
         </select>
     </div>
-    <div class="col-auto"><button class="btn btn-primary">Filter</button></div>
+    <div class="col-auto"><input type="date" name="from" class="form-control" value="<?= e($_GET['from'] ?? '') ?>" title="Last update from"></div>
+    <div class="col-auto"><input type="date" name="to" class="form-control" value="<?= e($_GET['to'] ?? '') ?>" title="Last update to"></div>
+    <div class="col-auto"><button class="btn btn-primary">Filter</button> <a class="btn btn-outline-secondary" href="/shipments">Clear</a></div>
 </form>
 
 <form method="get" action="/shipments/label" target="_blank" id="labelForm">
@@ -72,6 +74,17 @@
 <?php require __DIR__ . '/partials/pager.php'; ?>
 
 <button class="btn btn-outline-primary btn-sm mb-4" data-print-labels>Print selected labels</button>
+
+<details class="mb-4">
+    <summary class="small text-muted">Why do my numbers differ from Delhivery's screen? See every status and where it was counted</summary>
+    <table class="table table-sm small mt-2" style="max-width: 560px;">
+        <tr><th>Status Delhivery sent</th><th>Counted as</th><th class="text-end">Shipments</th></tr>
+        <?php foreach ($breakdown as $b): ?>
+            <tr><td><?= e($b['status'] ?: '(empty)') ?></td><td><?= e(ShipmentService::STAGES[$b['stage']][0]) ?></td><td class="text-end"><?= (int) $b['n'] ?></td></tr>
+        <?php endforeach; ?>
+    </table>
+    <p class="small text-muted">Delhivery splits "Ready to ship" and "Ready for pickup"; here both are "Ready to ship". Old shipments only update when Settings > Delhivery One > <strong>Full resync (all)</strong> runs. "Pending AWB" in Delhivery are orders without a shipment yet, so they are not shipments here.</p>
+</details>
 
 <div class="card" style="max-width: 560px;">
     <div class="card-body">

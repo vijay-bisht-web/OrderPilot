@@ -90,6 +90,8 @@ class ShipmentService
     private const RE_OUT_DELIVERY = 'out for delivery|dispatched';
     private const RE_FAILED       = 'undelivered|attempted';
     private const RE_PICKUP       = 'out for pickup|pickup (scheduled|requested|assigned)';
+    // Delhivery says the return parcel reached the seller (it may not be booked back into stock here yet)
+    private const RE_RTO_DONE     = 'rto[^a-z]*(delivered|received)|returned to (origin|seller|shipper)';
 
     /** @param array<string, mixed> $s a shipments row */
     public static function stage(array $s): string
@@ -100,6 +102,7 @@ class ShipmentService
         return match (true) {
             !empty($s['cancelled_at'])                                                  => 'cancelled',
             $rto === 'received'                                                         => 'rto_done',
+            $rto !== 'none' && preg_match('/' . self::RE_RTO_DONE . '/i', $status)      => 'rto_done',
             $rto !== 'none'                                                             => 'rto',
             !empty($s['delivered_at'])                                                  => 'delivered',
             (bool) preg_match('/' . self::RE_OUT_DELIVERY . '/i', $status)              => 'out_delivery',
@@ -119,6 +122,7 @@ class ShipmentService
         return "CASE
             WHEN $a.cancelled_at IS NOT NULL THEN 'cancelled'
             WHEN $a.rto_status = 'received' THEN 'rto_done'
+            WHEN $a.rto_status <> 'none' AND $a.status REGEXP '" . self::RE_RTO_DONE . "' THEN 'rto_done'
             WHEN $a.rto_status <> 'none' THEN 'rto'
             WHEN $a.delivered_at IS NOT NULL THEN 'delivered'
             WHEN $a.status REGEXP '" . self::RE_OUT_DELIVERY . "' THEN 'out_delivery'
