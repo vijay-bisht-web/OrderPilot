@@ -2,11 +2,12 @@
 
 class ShipmentController
 {
-    private const PER_PAGE = 25;
+    /** Labels printed in one go, whatever the selection. */
+    private const LABEL_MAX = 200;
 
-    public function index(): void
+    /** The page filters (search, stage, dates) as SQL. Used by the list and by "select all pages". */
+    private function matching(): array
     {
-        $db     = getConnection();
         $q      = trim($_GET['q'] ?? '');
         $filter = $_GET['filter'] ?? '';
 
@@ -39,15 +40,28 @@ class ShipmentController
             $params[] = $filter;
         }
 
+        return [$base, $pick, $params, $q, $filter];
+    }
+
+    public function index(): void
+    {
+        $db = getConnection();
+        [$base, $pick, $params, $q, $filter] = $this->matching();
+
+        $perOptions = [25, 50, 80, 100];
+        $asked      = (int) ($_GET['per'] ?? 25);
+        $per        = in_array($asked, $perOptions, true) ? $asked : 25;
+
         $count = $db->prepare('SELECT COUNT(*) FROM (' . $base . ') x' . $pick);
         $count->execute($params);
-        [$page, $offset, $pages] = paginate((int) $count->fetchColumn(), self::PER_PAGE);
+        $total = (int) $count->fetchColumn();
+        [$page, $offset, $pages] = paginate($total, $per);
 
         $statement = $db->prepare(
             'SELECT x.*, o.order_number, o.shipping_name, o.shipping_city, o.shipping_state, o.total,
                     (SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) AS payment_method
              FROM (' . $base . ') x JOIN orders o ON o.id = x.order_id' . $pick
-            . ' ORDER BY x.id DESC LIMIT ' . self::PER_PAGE . ' OFFSET ' . $offset
+            . ' ORDER BY x.id DESC LIMIT ' . $per . ' OFFSET ' . $offset
         );
         $statement->execute($params);
         $shipments = $statement->fetchAll();
@@ -62,7 +76,7 @@ class ShipmentController
         $delhivery = Integrations::active('delhivery');
         $trackUrl  = $delhivery['config']['tracking_url'] ?? 'https://www.delhivery.com/track/package/{awb}';
 
-        view('shipments', compact('shipments', 'q', 'filter', 'page', 'pages', 'delhivery', 'trackUrl', 'stageCounts', 'breakdown'));
+        view('shipments', compact('shipments', 'q', 'filter', 'page', 'pages', 'delhivery', 'trackUrl', 'stageCounts', 'breakdown', 'total', 'per', 'perOptions'));
     }
 
     public function create(): void
@@ -144,8 +158,16 @@ class ShipmentController
     /** Printable shipping labels, one per page. */
     public function label(): void
     {
-        $ids = array_filter(array_map('intval', explode(',', (string) ($_GET['ids'] ?? ''))));
-        $ids = array_slice($ids, 0, 50);
+        if (($_GET['all'] ?? '') === '1') {
+            // "Select all pages": every shipment the current filters match, not only the ticked ones
+            [$base, $pick, $params] = $this->matching();
+            $found = getConnection()->prepare('SELECT x.id FROM (' . $base . ') x' . $pick . ' ORDER BY x.id DESC LIMIT ' . self::LABEL_MAX);
+            $found->execute($params);
+            $ids = array_map('intval', $found->fetchAll(PDO::FETCH_COLUMN));
+        } else {
+            $ids = array_filter(array_map('intval', explode(',', (string) ($_GET['ids'] ?? ''))));
+            $ids = array_slice($ids, 0, self::LABEL_MAX);
+        }
 
         if (!$ids) {
             redirect('/shipments');

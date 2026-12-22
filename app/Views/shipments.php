@@ -31,9 +31,16 @@
     <input type="hidden" name="ids" id="labelIds">
 </form>
 
+<div class="sel-bar" id="selBar" data-total="<?= (int) $total ?>" data-labelmax="200">
+    <span class="sel-count"><strong id="selCount">0</strong> selected</span>
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="selAll">Select all <?= number_format($total) ?></button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="selClear" hidden>Clear selection</button>
+    <button type="button" class="btn btn-outline-primary btn-sm ms-auto" data-print-labels>Print selected labels</button>
+</div>
+
 <table class="table table-bordered bg-white align-middle small">
     <tr>
-        <th><input type="checkbox" data-toggle-all=".pick"></th>
+        <th><input type="checkbox" data-toggle-all=".pick" id="pickAll" aria-label="Select this page"></th>
         <th>AWB</th><th>Order</th><th>Customer</th><th>Payment</th><th>Status</th><th>Last update</th><th></th>
     </tr>
     <?php foreach ($shipments as $s): ?>
@@ -73,8 +80,6 @@
 
 <?php require __DIR__ . '/partials/pager.php'; ?>
 
-<button class="btn btn-outline-primary btn-sm mb-4" data-print-labels>Print selected labels</button>
-
 <details class="mb-4">
     <summary class="small text-muted">Why do my numbers differ from Delhivery's screen? See every status and where it was counted</summary>
     <table class="table table-sm small mt-2" style="max-width: 560px;">
@@ -100,13 +105,4 @@
     </div>
 </div>
 
-<script nonce="<?= nonce() ?>">
-function printLabels() {
-    const ids = [...document.querySelectorAll('.pick:checked')].map(c => c.value);
-    if (!ids.length) { alert('Tick at least one shipment.'); return; }
-    window.open('/shipments/label?ids=' + ids.join(','), '_blank');
-}
-document.addEventListener('click', function (e) {
-    if (e.target.closest('[data-print-labels]')) { printLabels(); }
-});
-</script>
+<script src="<?= asset('js/shipments.js') ?>"></script>

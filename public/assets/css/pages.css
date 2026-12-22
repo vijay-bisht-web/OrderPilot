@@ -247,3 +247,13 @@ html[data-theme="dark"] .serp-desc { color: #bdc1c6; }
 .sync-toast-x { margin-left: 2px; padding: 0 4px; font-size: 20px; line-height: 1; color: var(--muted); background: none; border: 0; cursor: pointer; }
 .sync-toast-x:hover { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { #syncNow.is-syncing .sync-icon svg { animation: none; } .sync-toast { transition: none; } }
+
+/* Selection bar and pager spacing (Shipments) */
+.sel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px;
+    background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.sel-bar .sel-count { color: var(--muted); font-size: .9rem; margin-right: 4px; }
+.sel-bar.has-selection { background: var(--accent-soft); border-color: var(--line-strong); }
+.sel-bar.has-selection .sel-count { color: var(--ink); }
+.pager-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 24px; }
+.pager-row .per-group { display: flex; align-items: center; gap: 6px; }
+.pager-row .per-label { color: var(--muted); font-size: .85rem; margin-right: 2px; }
