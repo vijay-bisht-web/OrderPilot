@@ -1251,5 +1251,58 @@ check('dashboard: finance respects the brand filter', $fb['codRemitted'] == 0 &&
 check('dashboard: activity feed is newest first and links somewhere', ($feed = $ship['activity']) && $feed === array_values($feed) && $feed[0]['link'] !== '' && array_column($feed, 'ts') === (function ($t) { rsort($t); return $t; })(array_column($feed, 'ts')));
 check('dashboard: the page data is valid JSON for the browser', json_decode(json_encode($ship, JSON_UNESCAPED_SLASHES), true) !== null);
 
+// ---- Data check and repair ----
+$db->exec('SET FOREIGN_KEY_CHECKS = 0');
+foreach (['payments', 'refunds', 'order_items', 'shipments', 'ndr_cases', 'cod_remittances', 'stock_movements', 'orders'] as $t) { $db->exec("DELETE FROM $t"); }
+$db->exec('SET FOREIGN_KEY_CHECKS = 1');
+$mk2 = function (string $no, string $source, string $status, string $method, string $pay, ?string $ref = null, float $total = 800) use ($db, $cust): int {
+    $db->prepare("INSERT INTO orders (order_number, customer_id, integration_id, source, external_ref, status, shipping_name, shipping_phone, shipping_address, shipping_city, shipping_state, shipping_pincode, total)
+                  VALUES (?, ?, 901, ?, ?, ?, 'N', '9999999999', 'A', 'C', 'S', '141001', ?)")->execute([$no, $cust, $source, $ref, $status, $total]);
+    $id = (int) $db->lastInsertId();
+    $db->prepare('INSERT INTO payments (order_id, method, status, amount) VALUES (?, ?, ?, ?)')->execute([$id, $method, $pay, $total]);
+
+    return $id;
+};
+$shp = fn (int $order, string $awb, array $cols) => $db->prepare('INSERT INTO shipments (order_id, awb_number, status, ' . implode(',', array_keys($cols)) . ') VALUES (?, ?, ?, ' . implode(',', array_fill(0, count($cols), '?')) . ')')
+    ->execute(array_merge([$order, $awb, 'x'], array_values($cols)));
+
+$wrong   = $mk2('OP-2001', 'shopify', 'shipped', 'prepaid', 'pending', 'BZ_1');       // really COD, number not aligned
+$realPre = $mk2('BZ_2', 'shopify', 'pending', 'prepaid', 'paid', 'BZ_2');              // genuine prepaid: must stay prepaid
+$manual  = $mk2('M-3', 'manual', 'pending', 'prepaid', 'pending');                    // manual prepaid pending is legitimate
+$deliv   = $mk2('BZ_4', 'shopify', 'delivered', 'cod', 'pending', 'BZ_4');            // delivered, cash not marked collected
+$late    = $mk2('BZ_5', 'shopify', 'shipped', 'cod', 'pending', 'BZ_5');              // courier says delivered, order says shipped
+$rtoo    = $mk2('BZ_6', 'shopify', 'shipped', 'cod', 'pending', 'BZ_6');              // courier says returning
+$shp($late, 'FIX1', ['shipped_at' => '2026-12-01 10:00:00', 'delivered_at' => '2026-12-04 15:00:00']);
+$shp($rtoo, 'FIX2', ['shipped_at' => '2026-12-01 10:00:00', 'rto_status' => 'in_transit', 'last_scan_at' => '2026-12-05 09:00:00']);
+$shp($deliv, 'FIX3', ['shipped_at' => '2026-12-01 10:00:00', 'delivered_at' => '2026-12-03 11:00:00']);
+
+$scan = DataHealth::scan($db);
+check('data check: finds the COD order saved as prepaid, not genuine or manual prepaid', $scan['cod_as_prepaid']['count'] === 1 && $scan['cod_as_prepaid']['samples'] === ['OP-2001']);
+check('data check: finds delivered COD not collected, courier delivered, courier returning',
+    $scan['cod_delivered_unpaid']['count'] === 1 && $scan['delivered_not_synced']['count'] === 1 && $scan['rto_not_synced']['count'] === 1);
+check('data check: finds missing dates and un-aligned numbers', $scan['dates_missing']['count'] === 1 && $scan['numbers_not_aligned']['count'] === 1);
+
+$done = DataHealth::repair($db);
+$pay = fn (int $id) => $db->query("SELECT CONCAT(method, '/', status) FROM payments WHERE order_id = $id")->fetchColumn();
+$ord = fn (int $id) => $db->query("SELECT status FROM orders WHERE id = $id")->fetchColumn();
+check('repair: the COD order is now COD', $pay($wrong) === 'cod/pending', $pay($wrong));
+check('repair: genuine and manual prepaid are untouched', $pay($realPre) === 'prepaid/paid' && $pay($manual) === 'prepaid/pending');
+check('repair: delivered COD is marked collected, with a date', $pay($deliv) === 'cod/paid' && $db->query("SELECT paid_at IS NOT NULL FROM payments WHERE order_id = $deliv")->fetchColumn() == 1);
+check('repair: the courier-delivered order is delivered, COD collected, dates set',
+    $ord($late) === 'delivered' && $pay($late) === 'cod/paid' && $db->query("SELECT delivered_at FROM orders WHERE id = $late")->fetchColumn() === '2026-12-04 15:00:00');
+check('repair: the returning parcel makes the order returned, with its RTO date', $ord($rtoo) === 'returned' && $db->query("SELECT rto_at FROM orders WHERE id = $rtoo")->fetchColumn() === '2026-12-05 09:00:00');
+check('repair: store number replaces the OP- number', $db->query("SELECT order_number FROM orders WHERE id = $wrong")->fetchColumn() === 'BZ_1');
+check('repair: the missing delivered date comes from the shipment', $db->query("SELECT delivered_at FROM orders WHERE id = $deliv")->fetchColumn() === '2026-12-03 11:00:00');
+$again = DataHealth::scan($db);
+check('data check: after the repair every safe check is clean, and running it twice changes nothing',
+    array_sum(array_map(fn ($c) => $c['safe'] ? $c['count'] : 0, $again)) === 0 && DataHealth::repair($db) === []);
+$mk2('BZ_7', 'shopify', 'pending', 'cod', 'pending', 'BZ_7', 500);
+$db->exec('UPDATE payments SET amount = 100 WHERE order_id = ' . (int) $db->lastInsertId());
+$_GET = ['status' => 'dispatch'];
+check('orders: the "waiting to ship" filter matches the dashboard pending-dispatch count',
+    count((new OrderController())->shippableIds(1000)) === (int) $db->query("SELECT COUNT(*) FROM orders o WHERE o.status IN ('pending','confirmed','packed') AND NOT EXISTS (SELECT 1 FROM shipments s WHERE s.order_id = o.id AND s.cancelled_at IS NULL AND s.delivered_at IS NULL AND s.rto_status = 'none')")->fetchColumn());
+$_GET = [];
+check('data check: reports (but does not change) a COD amount that differs from the total', DataHealth::scan($db)['cod_amount_mismatch']['count'] === 1);
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

@@ -76,6 +76,7 @@ class AutoSync
                     }
                 },
                 'Tracking'       => fn () => ShipmentService::refresh($db),
+                'Data repair'    => fn () => DataHealth::repair($db),
                 'Stock to Shopify'    => fn () => StockPush::flush($db),
                 'Products to Shopify' => fn () => ProductPush::flush($db),
             ];

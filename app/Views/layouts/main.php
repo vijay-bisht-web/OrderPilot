@@ -14,7 +14,7 @@ $menu = [
     'Sales'    => [['/orders', 'Orders', 'bag', false], ['/products', 'Products', 'package', false], ['/inventory', 'Inventory', 'warehouse', false], ['/customers', 'Customers', 'users', false]],
     'Shipping' => [['/shipments', 'Shipments', 'truck', false], ['/ndr', 'Failed deliveries', 'alert', false], ['/rto', 'RTO', 'return', false]],
     'Money'    => [['/payments', 'Payments', 'rupee', false], ['/returns', 'Returns and refunds', 'undo', false]],
-    'System'   => [['/settings', 'Settings', 'sliders', false], ['/security', 'Security', 'shield', false], ['/logs', 'Logs', 'file', false]],
+    'System'   => [['/settings', 'Settings', 'sliders', false], ['/security', 'Security', 'shield', false], ['/data-check', 'Data check', 'check', false], ['/logs', 'Logs', 'file', false]],
 ];
 ?>
 <!DOCTYPE html>

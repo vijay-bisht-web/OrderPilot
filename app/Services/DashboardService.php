@@ -286,7 +286,7 @@ class DashboardService
             }
         }
         // Orders not yet shipped (every date, since they are still waiting)
-        $parts[] = ['key' => 'pending', 'label' => 'Pending dispatch', 'value' => $pending, 'link' => '/orders?status=pending'];
+        $parts[] = ['key' => 'pending', 'label' => 'Pending dispatch', 'value' => $pending, 'link' => '/orders?status=dispatch'];
 
         return ['parts' => $parts, 'total' => array_sum(array_column($parts, 'value'))];
     }
@@ -454,7 +454,7 @@ class DashboardService
 
         $all = [
             ['Failed deliveries need action', $ndr, '/ndr', 'bad'],
-            ['Orders waiting to ship for over 2 days', $late, '/orders?status=pending', 'warn'],
+            ['Orders waiting to ship for over 2 days', $late, '/orders?status=dispatch', 'warn'],
             ['Variants out of stock', (int) $stock['out_n'], '/inventory?status=out', 'bad'],
             ['Variants running low', (int) $stock['low_n'], '/inventory?status=low', 'warn'],
             ['COD remittances that do not match', $mismatch, '/payments', 'warn'],

@@ -22,6 +22,11 @@ class OrderController
             $params[] = $_GET['status'];
         }
 
+        // "Waiting to ship": everything the dashboard counts as pending dispatch
+        if (($_GET['status'] ?? '') === 'dispatch') {
+            $where[] = "o.status IN ('pending','confirmed','packed')";
+        }
+
         if (in_array($_GET['payment'] ?? '', ['cod', 'prepaid'], true)) {
             $where[]  = '(SELECT method FROM payments WHERE order_id = o.id ORDER BY id LIMIT 1) = ?';
             $params[] = $_GET['payment'];

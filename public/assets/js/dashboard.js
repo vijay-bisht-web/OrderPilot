@@ -200,7 +200,7 @@
               d: delta(k.revenue.value, k.revenue.prev), spark: k.revenue.spark, link: '/orders' + span,
               sub: 'After ' + inr0.format(k.revenue.refunds) + ' refunds', title: inr2.format(k.revenue.value) },
             { label: 'Pending dispatch', value: k.pending.value, fmt: function (v) { return num.format(Math.round(v)); }, icon: 'package', tone: 'amber',
-              d: '<span class="dlive">Right now</span>', link: '/orders?status=pending', sub: 'Orders waiting to ship', watch: k.pending.value > 0 },
+              d: '<span class="dlive">Right now</span>', link: '/orders?status=dispatch', sub: 'Orders waiting to ship', watch: k.pending.value > 0 },
             { label: 'COD awaiting remittance', value: k.codDue.value, fmt: function (v) { return inr0.format(v); }, icon: 'wallet', tone: 'violet',
               d: '<span class="dlive">Right now</span>', link: '/payments', sub: num.format(k.codDue.orders) + ' delivered COD orders', title: inr2.format(k.codDue.value) }
         ];

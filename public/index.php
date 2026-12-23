@@ -116,6 +116,8 @@ $page('POST', '/account/2fa/disable', 'AccountController', 'disableTwoFactor');
 $page('GET', '/reports', 'ReportController', 'index');
 $page('GET', '/reports/export', 'ReportController', 'export');
 $page('GET', '/logs', 'LogsController', 'index');
+$page('GET', '/data-check', 'DataCheckController', 'index');
+$page('POST', '/data-check/fix', 'DataCheckController', 'fix');
 $page('GET', '/settings', 'SettingsController', 'index');
 $page('GET', '/settings/edit', 'SettingsController', 'form');
 $page('GET', '/settings/unlock', 'SettingsController', 'unlockForm');

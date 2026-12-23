@@ -42,6 +42,7 @@ $breakdown = function (array $order) use ($items, $company) {
     <div class="f">
         <select name="status" class="form-select form-select-sm">
             <option value="">All statuses</option>
+            <option value="dispatch" <?= ($_GET['status'] ?? '') === 'dispatch' ? 'selected' : '' ?>>waiting to ship</option>
             <?php foreach ($statuses as $status): ?>
                 <option value="<?= $status ?>" <?= ($_GET['status'] ?? '') === $status ? 'selected' : '' ?>><?= $status ?></option>
             <?php endforeach; ?>
