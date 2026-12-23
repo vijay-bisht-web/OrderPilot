@@ -1187,5 +1187,69 @@ $_GET = ['status' => 'cancelled'];
 check('select-all-pages respects the filter and never offers cancelled orders', (new OrderController())->shippableIds(100) === []);
 $_GET = [];
 
+// ---- Dashboard figures ----
+$db->exec('SET FOREIGN_KEY_CHECKS = 0');
+foreach (['payments', 'refunds', 'order_items', 'shipments', 'ndr_cases', 'cod_remittances', 'stock_movements', 'orders', 'integrations'] as $t) { $db->exec("DELETE FROM $t"); }
+$db->exec('SET FOREIGN_KEY_CHECKS = 1');
+$cust = (int) scalar('SELECT id FROM customers LIMIT 1');
+$db->exec("INSERT INTO integrations (id, provider, label, config_encrypted) VALUES (901, 'shopify', 'Brand A', 'x'), (902, 'shopify', 'Brand B', 'x')");
+$mk = function (string $no, ?int $brand, string $status, float $total, string $when, string $method) use ($db, $cust): int {
+    $db->prepare("INSERT INTO orders (order_number, customer_id, integration_id, source, status, shipping_name, shipping_phone, shipping_address, shipping_city, shipping_state, shipping_pincode, total, created_at)
+                  VALUES (?, ?, ?, 'manual', ?, 'N', '9999999999', 'A', 'C', 'S', '141001', ?, ?)")->execute([$no, $cust, $brand, $status, $total, $when]);
+    $id = (int) $db->lastInsertId();
+    $db->prepare("INSERT INTO payments (order_id, method, status, amount, paid_at) VALUES (?, ?, 'paid', ?, NOW())")->execute([$id, $method, $total]);
+
+    return $id;
+};
+$d = fn (int $daysAgo) => date('Y-m-d 12:00:00', strtotime("-$daysAgo days"));
+$a1 = $mk('D-1', 901, 'delivered', 1000, $d(1), 'prepaid');
+$a2 = $mk('D-2', 901, 'pending', 500, $d(2), 'cod');
+$mk('D-3', 902, 'cancelled', 300, $d(3), 'prepaid');
+$mk('D-4', 902, 'delivered', 200, $d(40), 'cod');         // outside a 30 day window
+$mk('D-5', null, 'packed', 100, $d(0), 'cod');            // manual order
+$db->prepare("INSERT INTO refunds (order_id, amount, refunded_at) VALUES (?, 250, NOW())")->execute([$a1]);
+
+$_SESSION = [];
+$all = DashboardService::build($db, ['range' => '30d']);
+check('dashboard: orders in the last 30 days exclude the old one', $all['kpi']['orders']['value'] === 4, (string) $all['kpi']['orders']['value']);
+check('dashboard: net revenue = sales (not cancelled) minus refunds', abs($all['kpi']['revenue']['value'] - (1000 + 500 + 100 - 250)) < 0.01, (string) $all['kpi']['revenue']['value']);
+check('dashboard: pending dispatch counts pending, confirmed and packed', $all['kpi']['pending']['value'] === 2);
+check('dashboard: the chart series add up to the KPI figures',
+    array_sum($all['series']['orders']) === $all['kpi']['orders']['value'] && abs(array_sum($all['series']['revenue']) - $all['kpi']['revenue']['value']) < 0.01);
+check('dashboard: 30 daily buckets, none skipped', count($all['series']['labels']) === 30 && $all['range']['group'] === 'day');
+check('dashboard: previous period is the 30 days before, with its own order', $all['kpi']['orders']['prev'] === 1 && $all['range']['prevTo'] === date('Y-m-d', strtotime('-30 days')));
+check('dashboard: COD and prepaid split ignores cancelled orders', array_sum($all['series']['cod']) === 2 && array_sum($all['series']['prepaid']) === 1);
+
+$brandA = DashboardService::build($db, ['range' => '30d', 'brand' => 901]);
+check('dashboard: brand filter keeps only that brand', $brandA['kpi']['orders']['value'] === 2 && abs($brandA['kpi']['revenue']['value'] - 1250) < 0.01);
+$manual = DashboardService::build($db, ['range' => '30d', 'brand' => -1]);
+check('dashboard: manual orders are their own brand', $manual['kpi']['orders']['value'] === 1);
+check('dashboard: brand list offers each store and manual orders', array_column($all['brands'], 'label') === ['All brands', 'Brand A', 'Brand B', 'Manual orders']);
+
+$everything = DashboardService::build($db, ['range' => 'all']);
+check('dashboard: all time counts every order and has nothing to compare with', $everything['kpi']['orders']['value'] === 5 && $everything['kpi']['orders']['prev'] === null);
+$today = DashboardService::build($db, ['range' => 'today']);
+check('dashboard: today shows only today\'s order', $today['kpi']['orders']['value'] === 1);
+$custom = DashboardService::build($db, ['range' => 'custom', 'from' => date('Y-m-d', strtotime('-2 days')), 'to' => date('Y-m-d', strtotime('-3 days'))]);
+check('dashboard: a custom range typed backwards is swapped, not rejected', $custom['range']['days'] === 2 && $custom['kpi']['orders']['value'] === 2);
+check('dashboard: nonsense input falls back to 30 days', DashboardService::build($db, ['range' => 'zzz', 'group' => 'zzz', 'brand' => 'x'])['range']['preset'] === '30d');
+$weekly = DashboardService::build($db, ['range' => '30d', 'group' => 'week']);
+check('dashboard: weekly grouping keeps the same totals', array_sum($weekly['series']['orders']) === 4 && count($weekly['series']['labels']) <= 6);
+
+$db->prepare("INSERT INTO shipments (order_id, awb_number, status, status_type, shipped_at, delivered_at, last_scan_at) VALUES (?, 'DASH1', 'Delivered', 'DL', NOW(), NOW(), NOW())")->execute([$a1]);
+$db->prepare("INSERT INTO shipments (order_id, awb_number, status, status_type, shipped_at, last_scan_at) VALUES (?, 'DASH2', 'In Transit', 'UD', NOW(), NOW())")->execute([$a2]);
+$ship = DashboardService::build($db, ['range' => '7d']);
+$byKey = array_column($ship['shipments']['parts'], 'value', 'key');
+check('dashboard: shipment slices use the same stages as the Shipments page', ($byKey['delivered'] ?? 0) === 1 && ($byKey['transit'] ?? 0) === 1 && ($byKey['pending'] ?? 0) === 2);
+check('dashboard: a slice links to the matching Shipments filter', str_starts_with(array_column($ship['shipments']['parts'], 'link', 'key')['delivered'], '/shipments?filter=delivered&from='));
+
+$db->prepare("INSERT INTO cod_remittances (awb_number, order_id, amount, remitted_on, match_status) VALUES ('DASH2', ?, 500, CURDATE(), 'matched'), ('NOPE', NULL, 40, CURDATE(), 'unknown_awb')")->execute([$a2]);
+$fin = DashboardService::build($db, ['range' => '30d'])['finance'];
+check('dashboard: COD remitted counts only matched money', abs($fin['codRemitted'] - 500) < 0.01 && $fin['reconciliation']['matched'] === 1 && $fin['reconciliation']['unknown'] === 1);
+$fb = DashboardService::build($db, ['range' => '30d', 'brand' => 902])['finance'];
+check('dashboard: finance respects the brand filter', $fb['codRemitted'] == 0 && $fb['reconciliation']['unknown'] === 0);
+check('dashboard: activity feed is newest first and links somewhere', ($feed = $ship['activity']) && $feed === array_values($feed) && $feed[0]['link'] !== '' && array_column($feed, 'ts') === (function ($t) { rsort($t); return $t; })(array_column($feed, 'ts')));
+check('dashboard: the page data is valid JSON for the browser', json_decode(json_encode($ship, JSON_UNESCAPED_SLASHES), true) !== null);
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

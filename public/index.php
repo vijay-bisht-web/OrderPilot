@@ -34,6 +34,7 @@ $page = function (string $method, string $path, string $controller, string $acti
 
 // Dashboard
 $page('GET', '/', 'DashboardController', 'index');
+$page('GET', '/dashboard/data', 'DashboardController', 'data');
 
 // Products and variants
 $page('GET', '/products', 'ProductController', 'index');

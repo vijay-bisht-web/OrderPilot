@@ -1,144 +1,125 @@
 <?php
 $hour     = (int) date('G');
 $greeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good evening');
-$first    = explode(' ', trim((string) ($_SESSION['admin_name'] ?? '')))[0] ?: 'there';
-
-// [label, value, link, icon, tone, money?, needs attention when above zero?]
-$cards = [
-    ['Total orders',                $stats['total_orders'],     '/orders',                    'bag',     '',          false, false],
-    ['Revenue (after refunds)',     $stats['revenue'],          '/reports',                   'rupee',   'money wide',     true,  false],
-    ['Pending dispatch',            $stats['pending_dispatch'], '/orders?status=pending',     'package', '',          false, true],
-    ['Failed deliveries to handle', $stats['ndrOpen'],          '/ndr',                       'alert',   '',          false, true],
-    ['In transit',                  $stats['inTransit'],        '/shipments?filter=transit',  'truck',   '',          false, false],
-    ['Delivered',                   $stats['delivered'],        '/orders?status=delivered',   'check',   'good',      false, false],
-    ['COD waiting from Delhivery',  $stats['codDue'],           '/payments',                  'wallet',  'money',     true,  false],
-    ['Refunds to send',             $stats['refundsDue'],       '/returns',                   'undo',    '',          true,  true],
-    ['RTO parcels coming back',     $stats['rtoMoving'],        '/rto',                       'return',  '',          false, false],
-    ['Returned',                    $stats['returned'],         '/orders?status=returned',    'undo',    'bad',       false, false],
-    ['Cancelled',                   $stats['cancelled'],        '/orders?status=cancelled',   'x',       'bad',       false, false],
-    ['Low stock variants',          $stats['stock']['low_n'],   '/inventory?status=low',      'alert',   '',          false, true],
-    ['Out of stock variants',       $stats['stock']['out_n'],   '/inventory?status=out',      'x',       'bad',       false, true],
-    ['Units in stock',              $stats['stock']['units'],   '/inventory',                 'warehouse', '',        false, false],
-    ['Stock value',                 $stats['stock']['value'],   '/inventory?sort=value',      'rupee',   'money',     true,  false],
-];
+$initial  = strtoupper(mb_substr((string) ($_SESSION['admin_name'] ?? 'A'), 0, 1));
 ?>
-<div class="page-head">
-    <div>
-        <span class="pill"><i class="pulse"></i> Live overview</span>
-        <h1 class="h4"><?= e($greeting) ?>, <span class="serif"><?= e($first) ?></span></h1>
-        <div class="sub">Here is what is happening with your orders.</div>
+<link href="<?= asset('css/dashboard.css') ?>" rel="stylesheet">
+
+<div class="dash" id="dash">
+    <!-- Top bar: search, date range, brand, notifications, profile -->
+    <div class="dash-bar">
+        <div class="dash-search" role="search">
+            <?= icon('search', 18) ?>
+            <input type="search" id="dashSearch" placeholder="Search orders, AWB, customer or phone…" aria-label="Search orders" autocomplete="off">
+            <kbd>Ctrl K</kbd>
+        </div>
+
+        <div class="dash-tools">
+            <div class="dpop" id="rangeBox">
+                <button type="button" class="dtool" id="rangeBtn" aria-haspopup="true" aria-expanded="false">
+                    <?= icon('calendar', 16) ?><span id="rangeLabel">Last 30 days</span><?= icon('chevron', 12) ?>
+                </button>
+                <div class="dmenu" id="rangeMenu" role="menu">
+                    <?php foreach (DashboardService::PRESETS as $key => $label): if ($key === 'custom') { continue; } ?>
+                        <button type="button" class="ditem" data-range="<?= e($key) ?>"><?= e($label) ?></button>
+                    <?php endforeach; ?>
+                    <div class="dcustom">
+                        <label>From <input type="date" name="from"></label>
+                        <label>To <input type="date" name="to"></label>
+                        <button type="button" class="btn btn-primary btn-sm" id="rangeApply">Apply</button>
+                    </div>
+                </div>
+            </div>
+
+            <select class="dtool dselect" id="brandSel" aria-label="Brand or store"></select>
+
+            <div class="dpop" id="bellBox">
+                <button type="button" class="dtool dicon" id="bellBtn" aria-label="Alerts" aria-haspopup="true" aria-expanded="false">
+                    <?= icon('alert', 18) ?><span class="dbadge" id="bellCount" hidden>0</span>
+                </button>
+                <div class="dmenu dmenu-right" id="bellMenu" role="menu"></div>
+            </div>
+
+            <a class="davatar" href="/account" title="Account and security" aria-label="Account"><?= e($initial) ?></a>
+        </div>
+    </div>
+
+    <div class="dash-hello">
+        <div>
+            <h1 class="h4"><?= e($greeting) ?>, <span class="serif"><?= e($first) ?></span></h1>
+            <div class="sub" id="rangeNote">Here is what is happening with your store.</div>
+        </div>
+        <div class="dash-sync" id="syncBox">
+            <span class="dot"></span><span id="syncText">Last synced: …</span>
+            <button type="button" class="dtool dicon" id="refreshBtn" aria-label="Refresh figures" title="Refresh figures"><?= icon('refresh', 16) ?></button>
+        </div>
+    </div>
+
+    <section class="dkpis" id="kpis" aria-label="Key figures"></section>
+
+    <div class="dgrid">
+        <article class="card dcard span-8">
+            <div class="dhead">
+                <div><h2>Revenue performance</h2><div class="dbig" id="revBig"></div></div>
+                <div class="dctl">
+                    <div class="dseg" id="revMetric" role="tablist"><button type="button" class="on" data-m="revenue">Revenue</button><button type="button" data-m="orders">Orders</button></div>
+                    <div class="dseg" id="groupSeg" role="tablist"><button type="button" data-g="day">Day</button><button type="button" data-g="week">Week</button><button type="button" data-g="month">Month</button></div>
+                    <label class="dcheck"><input type="checkbox" id="cmpOn" checked> Compare</label>
+                </div>
+            </div>
+            <div class="dchart tall"><canvas id="cRevenue"></canvas></div>
+        </article>
+
+        <article class="card dcard span-4">
+            <div class="dhead"><div><h2>Order volume</h2><div class="dbig" id="volBig"></div></div></div>
+            <div class="dchart tall"><canvas id="cVolume"></canvas></div>
+        </article>
+
+        <article class="card dcard span-5">
+            <div class="dhead"><div><h2>Shipment status</h2><div class="dnote">Parcels with activity in this period. Click a slice to open them.</div></div></div>
+            <div class="dship">
+                <div class="dchart round"><canvas id="cShip"></canvas></div>
+                <ul class="dlegend" id="shipLegend"></ul>
+            </div>
+            <div class="dnote">Pending dispatch counts every order still waiting, whatever its date.</div>
+        </article>
+
+        <article class="card dcard span-7">
+            <div class="dhead"><div><h2>Inventory</h2><div class="dnote" id="invNote"></div></div><a class="dlink" href="/inventory">Open inventory</a></div>
+            <div class="dmini" id="invMini"></div>
+            <div class="dsplit">
+                <div><h3>Stock movement</h3><div class="dchart short"><canvas id="cStock"></canvas></div></div>
+                <div><h3>Needs restocking</h3><ul class="dlist" id="invWatch"></ul></div>
+            </div>
+        </article>
+
+        <article class="card dcard span-6">
+            <div class="dhead"><div><h2>Financial overview</h2><div class="dnote">Only amounts recorded in OrderPilot.</div></div><a class="dlink" href="/payments">Open payments</a></div>
+            <ul class="drows" id="finRows"></ul>
+            <h3>COD remitted by Delhivery</h3>
+            <div class="dchart short"><canvas id="cCod"></canvas></div>
+            <div class="drecon" id="finRecon"></div>
+            <div class="dnote">Courier charges and RTO charges are not stored yet, so they are not shown. They need Delhivery's billing data imported first.</div>
+        </article>
+
+        <article class="card dcard span-6">
+            <div class="dhead"><div><h2>Top selling products</h2><div class="dnote">By units sold in this period.</div></div><a class="dlink" href="/reports">Open reports</a></div>
+            <ul class="dtop" id="topList"></ul>
+        </article>
+
+        <article class="card dcard span-12">
+            <div class="dhead">
+                <div><h2>Recent activity</h2></div>
+                <div class="dseg" id="actFilter" role="tablist">
+                    <button type="button" class="on" data-t="all">All</button><button type="button" data-t="order">Orders</button><button type="button" data-t="shipment">Shipments</button>
+                    <button type="button" data-t="failed">Failed</button><button type="button" data-t="stock">Stock</button><button type="button" data-t="payment">Payments</button>
+                </div>
+            </div>
+            <ul class="dact" id="actList"></ul>
+        </article>
     </div>
 </div>
 
-<div class="stat-grid">
-    <?php foreach ($cards as [$label, $value, $link, $iconName, $tone, $isMoney, $watch]): ?>
-        <?php $attention = $watch && (float) $value > 0; ?>
-        <a class="card stat lift <?= $tone ?> <?= $attention ? 'attention' : '' ?>" href="<?= e($link) ?>">
-            <div class="stat-top">
-                <span class="stat-icon"><?= icon($iconName, 20) ?></span>
-                <span class="stat-go"><?= icon('arrow', 18) ?></span>
-            </div>
-            <div class="stat-label"><?= e($label) ?></div>
-            <div class="stat-value" data-count="<?= (float) $value ?>" <?= $isMoney ? 'data-money' : '' ?>><?= $isMoney ? e(money($value)) : e((string) $value) ?></div>
-        </a>
-    <?php endforeach; ?>
-</div>
-
-<div class="row g-3">
-    <div class="col-lg-8"><div class="card h-100"><div class="card-body"><h2 class="h6">Last 30 days</h2><div class="chart-box"><canvas id="chartDays" height="120"></canvas></div></div></div></div>
-    <div class="col-lg-4"><div class="card h-100"><div class="card-body"><h2 class="h6">Orders by status</h2><div class="chart-box round"><canvas id="chartStatus"></canvas></div></div></div></div>
-    <div class="col-lg-6"><div class="card h-100"><div class="card-body"><h2 class="h6">Top states</h2><div class="chart-box"><canvas id="chartState" height="150"></canvas></div></div></div></div>
-    <div class="col-lg-6"><div class="card h-100"><div class="card-body"><h2 class="h6">COD vs prepaid</h2><div class="chart-box round"><canvas id="chartPayment"></canvas></div></div></div></div>
-</div>
-
+<script type="application/json" id="dashData"><?= json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?></script>
 <script src="<?= asset('vendor/chartjs/chart.umd.js') ?>"></script>
-<script nonce="<?= nonce() ?>">
-const data = <?= json_encode($charts, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
-const palette = ['#0FA3A8', '#4DB6D6', '#f2a33a', '#e2605a', '#7a6ee0', '#2ED4C7', '#9aa8b6', '#2f8f5b'];
-// Chart text, grid lines and the gap between doughnut slices follow the light/dark theme
-function themeColours() {
-    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-    return dark
-        ? { ink: '#a5c6d6', grid: 'rgba(255, 255, 255, 0.09)', edge: '#0F3550' }
-        : { ink: '#46686a', grid: 'rgba(6, 44, 48, 0.07)', edge: '#ffffff' };
-}
-let colours = themeColours();
-const ink = colours.ink, grid = colours.grid;
-
-Chart.defaults.font.family = 'Inter, "Segoe UI", system-ui, sans-serif';
-Chart.defaults.font.size = 12;
-Chart.defaults.color = ink;
-Chart.defaults.animation = { duration: 700, easing: 'easeOutQuart' };
-Chart.defaults.plugins.legend.labels.usePointStyle = true;
-Chart.defaults.plugins.legend.labels.boxWidth = 8;
-Chart.defaults.plugins.legend.labels.padding = 16;
-Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(6, 44, 48, 0.92)';
-Chart.defaults.plugins.tooltip.padding = 10;
-Chart.defaults.plugins.tooltip.cornerRadius = 10;
-Chart.defaults.plugins.tooltip.boxPadding = 4;
-if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { Chart.defaults.animation = false; }
-
-// Draw the charts when they scroll into view, so the animation is seen, not wasted off-screen
-function onVisible(canvasId, draw) {
-    const el = document.getElementById(canvasId);
-    if (!('IntersectionObserver' in window)) { draw(el); return; }
-    const watcher = new IntersectionObserver((entries) => {
-        if (entries.some(entry => entry.isIntersecting)) { watcher.disconnect(); draw(el); }
-    }, { rootMargin: '0px 0px -8% 0px' });
-    watcher.observe(el);
-}
-
-onVisible('chartDays', (el) => {
-    const g = el.getContext('2d').createLinearGradient(0, 0, 0, 260);
-    g.addColorStop(0, 'rgba(15, 163, 168, 0.85)');
-    g.addColorStop(1, 'rgba(15, 163, 168, 0.25)');
-    new Chart(el, {
-        data: {
-            labels: data.days,
-            datasets: [
-                { type: 'bar', label: 'Orders', data: data.orders, backgroundColor: g, borderRadius: 6, borderSkipped: false, yAxisID: 'y', maxBarThickness: 22 },
-                { type: 'line', label: 'Revenue (\u20B9)', data: data.revenue, borderColor: '#f2a33a', backgroundColor: '#f2a33a', borderWidth: 2.5, tension: 0.35, pointRadius: 0, pointHoverRadius: 5, yAxisID: 'y1' }
-            ]
-        },
-        options: {
-            interaction: { mode: 'index', intersect: false },
-            scales: {
-                x: { grid: { display: false }, border: { display: false }, ticks: { maxTicksLimit: 8 } },
-                y: { beginAtZero: true, grid: { color: grid }, border: { display: false }, ticks: { precision: 0 } },
-                y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, border: { display: false } }
-            }
-        }
-    });
-});
-
-onVisible('chartStatus', (el) => new Chart(el, {
-    type: 'doughnut',
-    data: { labels: data.statusLabels, datasets: [{ data: data.statusValues, backgroundColor: palette, borderColor: colours.edge, borderWidth: 3, hoverOffset: 6 }] },
-    options: { cutout: '66%', plugins: { legend: { position: 'bottom' } } }
-}));
-
-onVisible('chartState', (el) => new Chart(el, {
-    type: 'bar',
-    data: { labels: data.stateLabels, datasets: [{ label: 'Orders', data: data.stateValues, backgroundColor: '#0FA3A8', borderRadius: 6, borderSkipped: false, maxBarThickness: 18 }] },
-    options: { indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { grid: { color: grid }, border: { display: false }, ticks: { precision: 0 } }, y: { grid: { display: false }, border: { display: false } } } }
-}));
-
-onVisible('chartPayment', (el) => new Chart(el, {
-    type: 'doughnut',
-    data: { labels: data.paymentLabels, datasets: [{ data: data.paymentValues, backgroundColor: ['#0FA3A8', '#f2a33a', '#7a6ee0'], borderColor: colours.edge, borderWidth: 3, hoverOffset: 6 }] },
-    options: { cutout: '66%', plugins: { legend: { position: 'bottom' } } }
-}));
-
-window.addEventListener('themechange', () => {
-    colours = themeColours();
-    Chart.defaults.color = colours.ink;
-    Object.values(Chart.instances).forEach((chart) => {
-        chart.options.color = colours.ink;
-        Object.values(chart.options.scales || {}).forEach((scale) => {
-            if (scale.grid && scale.grid.display !== false && scale.grid.drawOnChartArea !== false) { scale.grid.color = colours.grid; }
-        });
-        if (chart.config.type === 'doughnut') { chart.data.datasets.forEach((set) => { set.borderColor = colours.edge; }); }
-        chart.update('none');
-    });
-});
-</script>
+<script src="<?= asset('js/dashboard.js') ?>"></script>
