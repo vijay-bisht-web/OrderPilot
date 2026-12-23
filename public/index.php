@@ -36,6 +36,20 @@ $page = function (string $method, string $path, string $controller, string $acti
 $page('GET', '/', 'DashboardController', 'index');
 $page('GET', '/dashboard/data', 'DashboardController', 'data');
 
+// PIM workspace: read-only catalogue and product operations diagnostics
+$page('GET', '/pim', 'PimController', 'dashboard');
+$page('GET', '/pim/catalogue', 'PimController', 'catalogue');
+$page('GET', '/pim/export', 'PimController', 'export');
+$page('GET', '/pim/product', 'PimController', 'product');
+$page('GET', '/pim/variants', 'PimController', 'variants');
+$page('GET', '/pim/attributes', 'PimController', 'attributes');
+$page('GET', '/pim/assets', 'PimController', 'assets');
+$page('GET', '/pim/channels', 'PimController', 'channels');
+$page('GET', '/pim/sync', 'PimController', 'sync');
+$page('GET', '/pim/data-check', 'PimController', 'dataCheck');
+$page('GET', '/pim/logs', 'PimController', 'logs');
+$page('GET', '/pim/settings', 'PimController', 'settings');
+
 // Products and variants
 $page('GET', '/products', 'ProductController', 'index');
 $page('GET', '/products/export', 'ProductController', 'export');

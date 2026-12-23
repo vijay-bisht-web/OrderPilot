@@ -1304,5 +1304,49 @@ check('orders: the "waiting to ship" filter matches the dashboard pending-dispat
 $_GET = [];
 check('data check: reports (but does not change) a COD amount that differs from the total', DataHealth::scan($db)['cod_amount_mismatch']['count'] === 1);
 
+// ---------------------------------------------------------------- PIM: read-only shared catalogue
+
+$pim = new PimCatalogue($db);
+$beforePim = $pim->summary();
+$db->beginTransaction();
+try {
+    $db->exec("INSERT INTO products (name, description, meta_title, meta_description, shopify_product_id)
+               VALUES ('PIM test complete', 'Description', 'SEO title', 'SEO description', 123456789)");
+    $pimComplete = (int) $db->lastInsertId();
+    $db->prepare("INSERT INTO product_variants (product_id, sku, size, colour, price, stock)
+                  VALUES (?, 'PIM-TEST-SKU', 'S', 'Blue', 299, 9)")->execute([$pimComplete]);
+    $db->exec("INSERT INTO products (name, description, meta_title, meta_description, is_active)
+               VALUES ('PIM test incomplete', ' ', '', NULL, 0)");
+    $pimIncomplete = (int) $db->lastInsertId();
+
+    $afterPim = $pim->summary();
+    check('pim: counts shared products and variants', $afterPim['total'] === $beforePim['total'] + 2 && $afterPim['variants'] === $beforePim['variants'] + 1);
+    check('pim: finds content and variant gaps',
+        $afterPim['complete'] === $beforePim['complete'] + 1 &&
+        $afterPim['missing_description'] === $beforePim['missing_description'] + 1 &&
+        $afterPim['missing_seo'] === $beforePim['missing_seo'] + 1 &&
+        $afterPim['missing_variants'] === $beforePim['missing_variants'] + 1 &&
+        $afterPim['unmapped'] === $beforePim['unmapped'] + 1);
+
+    $matches = $pim->products('PIM-TEST-SKU', '', 25, 1);
+    check('pim: finds product by variant SKU', $matches['total'] === 1 && (int) $matches['rows'][0]['id'] === $pimComplete);
+    $matches = $pim->products('PIM test', 'missing-seo', 25, 1);
+    check('pim: data checks link to actual matching records', $matches['total'] === 1 && (int) $matches['rows'][0]['id'] === $pimIncomplete);
+    check('pim: active filter excludes inactive product', $pim->products('PIM test', 'active', 25, 1)['total'] === 1);
+    $matches = $pim->products('PIM test', '', 1, 10);
+    check('pim: page number clamped', $matches['pages'] === 2 && $matches['page'] === 2 && count($matches['rows']) === 1);
+    check('pim: unknown product returns null', $pim->product(0) === null);
+    check('pim: product detail uses same identity', $pim->product($pimComplete)['name'] === 'PIM test complete');
+    check('pim: variants stay linked to product', $pim->variants('', $pimComplete, 25, 1)['total'] === 1);
+    check('pim: size and colour summaries exist', isset($pim->attributes()['Size'], $pim->attributes()['Colour']));
+    check('pim: channel and sync queries use existing tables', is_array($pim->channels()) && is_array($pim->sync()));
+    check('pim: activity returns rows', is_array($pim->activity()));
+    $export = iterator_to_array($pim->exportRows(), false);
+    check('pim: export includes the shared SKU', count(array_filter($export, fn ($row) => $row[8] === 'PIM-TEST-SKU')) === 1);
+    check('pim: reading the catalogue does not modify stock', (int) scalar("SELECT stock FROM product_variants WHERE sku = 'PIM-TEST-SKU'") === 9);
+} finally {
+    $db->rollBack();
+}
+
 echo "\n$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);
