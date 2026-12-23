@@ -19,12 +19,20 @@
 
 <div class="card mb-4"><div class="card-body">
     <h2 class="h6">Upload COD remittance</h2>
-    <p class="small text-muted mb-2">Download the remittance report from your Delhivery panel and save it as CSV with these columns: <code>awb, amount</code> and optionally <code>utr, date</code> (YYYY-MM-DD). Rows are matched to orders by AWB.</p>
+    <p class="small text-muted mb-2">Download the remittance report from your Delhivery panel and save it as CSV with these columns: <code>awb, amount</code> and optionally <code>utr, date</code> (YYYY-MM-DD). Delhivery's own column names (Waybill, COD Amount, Remittance Date, Transaction ID) work too, and you can pick several files at once. Rows are matched to orders by AWB; remittances still marked Pending are ignored.</p>
     <form method="post" action="/payments/remittance" enctype="multipart/form-data" class="d-flex gap-2 align-items-center">
         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
-        <input type="file" name="file" accept=".csv" class="form-control form-control-sm" style="max-width: 320px;" required>
+        <input type="file" name="file[]" accept=".csv" multiple class="form-control form-control-sm" style="max-width: 320px;" required>
         <button class="btn btn-primary btn-sm">Upload</button>
         <a href="/payments/remittance-template" class="btn btn-outline-secondary btn-sm">Template</a>
+    </form>
+    <hr class="my-3">
+    <h3 class="h6">Already received the money for older orders?</h3>
+    <p class="small text-muted mb-2">Marks every COD order delivered up to this date as received. Use it for history that Delhivery already paid; upload CSVs for recent weeks so the amounts are checked.</p>
+    <form method="post" action="/payments/settle" class="d-flex gap-2 align-items-center" data-confirm="Mark all COD orders delivered up to that date as money received? This cannot be undone from this page.">
+        <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+        <input type="date" name="until" class="form-control form-control-sm" style="max-width: 180px;" required>
+        <button class="btn btn-outline-primary btn-sm">Mark as received</button>
     </form>
 </div></div>
 

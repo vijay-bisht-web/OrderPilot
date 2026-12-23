@@ -81,10 +81,44 @@ class PaymentController
     public function uploadRemittance(): void
     {
         checkCsrf();
-        [$rows, $error] = csvRead($_FILES['file'] ?? [], ['awb', 'amount']);
 
-        if ($error !== '') {
-            flash('danger', $error);
+        // One or many files (select several remittance reports at once)
+        $files = [];
+        foreach ((array) ($_FILES['file']['name'] ?? []) as $i => $name) {
+            $files[] = [
+                'name' => $name, 'tmp_name' => $_FILES['file']['tmp_name'][$i], 'size' => $_FILES['file']['size'][$i],
+                'error' => $_FILES['file']['error'][$i], 'type' => $_FILES['file']['type'][$i] ?? '',
+            ];
+        }
+
+        $aliases = [
+            'awb'    => ['waybill', 'waybill number', 'waybill no', 'awb number', 'awb no', 'awb no.', 'tracking number', 'tracking id'],
+            'amount' => ['cod amount', 'collected amount', 'amount collected', 'remittance amount', 'cod collected', 'total remittance', 'cod'],
+            'utr'    => ['transaction id', 'transaction_id', 'utr number', 'utr no', 'remittance number'],
+            'date'   => ['remittance date', 'credited on', 'credit date', 'remitted on'],
+        ];
+
+        $rows = [];
+        foreach ($files as $file) {
+            [$part, $error] = csvRead($file, ['awb', 'amount'], 2000, $aliases);
+
+            if ($error !== '') {
+                flash('danger', $file['name'] . ': ' . $error);
+                redirect('/payments');
+            }
+
+            foreach ($part as $row) {
+                // A remittance Delhivery has not paid yet must not close the order
+                $state = strtolower($row['state'] ?? $row['status'] ?? '');
+                if ($state !== '' && !in_array($state, ['completed', 'complete', 'paid', 'credited', 'success'], true)) {
+                    continue;
+                }
+                $rows[] = $row;
+            }
+        }
+
+        if (!$rows) {
+            flash('danger', 'Choose one or more CSV files with an AWB and an amount column.');
             redirect('/payments');
         }
 
@@ -148,6 +182,39 @@ class PaymentController
             'Remittance imported: %d matched, %d amount mismatch, %d unknown AWB, %d already imported, %d invalid row(s).',
             $counts['matched'], $counts['amount_mismatch'], $counts['unknown_awb'], $counts['skipped'], $counts['invalid']
         ));
+        redirect('/payments');
+    }
+
+    /**
+     * Old delivered COD orders whose money you already received: marks everything delivered up to a date
+     * as remitted. Use it for history; use the CSV upload for anything recent so the amounts get checked.
+     */
+    public function settleUpTo(): void
+    {
+        checkCsrf();
+        $date = dateParam($_POST['until'] ?? '');
+
+        if (!$date || $date >= date('Y-m-d', strtotime('-3 days'))) {
+            flash('danger', 'Pick a delivery date that is at least 3 days old.');
+            redirect('/payments');
+        }
+
+        $db  = getConnection();
+        $ids = $db->prepare(
+            "SELECT p.id FROM payments p JOIN orders o ON o.id = p.order_id
+             WHERE p.method = 'cod' AND p.status = 'paid' AND p.remitted_at IS NULL AND o.status = 'delivered' AND o.delivered_at < ?"
+        );
+        $ids->execute([$date . ' 23:59:59']);
+        $list = $ids->fetchAll(PDO::FETCH_COLUMN);
+
+        $db->beginTransaction();
+        foreach ($list as $id) {
+            self::markRemitted($db, (int) $id, $date);
+        }
+        $db->commit();
+
+        logActivity('cod_settled_up_to', null, null, $date . ': ' . count($list) . ' order(s)');
+        flash('success', count($list) . ' COD order(s) delivered up to ' . $date . ' marked as money received.');
         redirect('/payments');
     }
 

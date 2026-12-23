@@ -1251,6 +1251,16 @@ check('dashboard: finance respects the brand filter', $fb['codRemitted'] == 0 &&
 check('dashboard: activity feed is newest first and links somewhere', ($feed = $ship['activity']) && $feed === array_values($feed) && $feed[0]['link'] !== '' && array_column($feed, 'ts') === (function ($t) { rsort($t); return $t; })(array_column($feed, 'ts')));
 check('dashboard: the page data is valid JSON for the browser', json_decode(json_encode($ship, JSON_UNESCAPED_SLASHES), true) !== null);
 
+// ---- Remittance CSV: Delhivery's own column names ----
+$tmp = tempnam(sys_get_temp_dir(), 'rem');
+file_put_contents($tmp, "Waybill,COD Amount,Remittance Date,Transaction ID\n59756010030796,539.10,2026-12-22,AXIS1\n");
+[$remRows, $remErr] = csvRead(['name' => 'r.csv', 'tmp_name' => $tmp, 'size' => filesize($tmp), 'error' => UPLOAD_ERR_OK], ['awb', 'amount'], 2000, [
+    'awb' => ['waybill'], 'amount' => ['cod amount'], 'utr' => ['transaction id'], 'date' => ['remittance date'],
+]);
+$remRow = $remRows ? reset($remRows) : [];
+check('remittance csv: Delhivery column names are understood', $remErr === '' && ($remRow['awb'] ?? '') === '59756010030796' && ($remRow['amount'] ?? '') === '539.10' && ($remRow['utr'] ?? '') === 'AXIS1' && ($remRow['date'] ?? '') === '2026-12-22');
+unlink($tmp);
+
 // ---- Data check and repair ----
 $db->exec('SET FOREIGN_KEY_CHECKS = 0');
 foreach (['payments', 'refunds', 'order_items', 'shipments', 'ndr_cases', 'cod_remittances', 'stock_movements', 'orders'] as $t) { $db->exec("DELETE FROM $t"); }

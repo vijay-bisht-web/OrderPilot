@@ -133,7 +133,7 @@ function csvDownload(string $filename, array $header, iterable $rows): never
  * Reads an uploaded CSV. Returns [rows, error]. Each row is keyed by its
  * column name and by its line number in the file (so errors can say "line 5").
  */
-function csvRead(array $file, array $requiredColumns, int $maxRows = 1000): array
+function csvRead(array $file, array $requiredColumns, int $maxRows = 1000, array $aliases = []): array
 {
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
         return [[], 'Choose a CSV file to upload.'];
@@ -170,6 +170,19 @@ function csvRead(array $file, array $requiredColumns, int $maxRows = 1000): arra
     }
 
     $header = array_map(fn ($name) => strtolower(trim(str_replace("\xEF\xBB\xBF", '', (string) $name))), $header);
+
+    // Other panels name columns differently (['awb' => ['waybill', 'awb no']]): rename them to ours
+    foreach ($aliases as $ours => $others) {
+        if (in_array($ours, $header, true)) {
+            continue;
+        }
+        foreach ($header as $i => $name) {
+            if (in_array($name, $others, true)) {
+                $header[$i] = $ours;
+                break;
+            }
+        }
+    }
 
     $missing = array_diff($requiredColumns, $header);
     if ($missing) {

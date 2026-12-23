@@ -114,6 +114,7 @@ $page('POST', '/payments/mark-paid', 'PaymentController', 'markPaid');
 $page('POST', '/payments/remittance', 'PaymentController', 'uploadRemittance');
 $page('GET', '/payments/remittance-template', 'PaymentController', 'remittanceTemplate');
 $page('POST', '/payments/accept', 'PaymentController', 'acceptRemittance');
+$page('POST', '/payments/settle', 'PaymentController', 'settleUpTo');
 $page('GET', '/returns', 'ReturnController', 'index');
 $page('POST', '/returns/create', 'ReturnController', 'create');
 $page('POST', '/returns/status', 'ReturnController', 'setStatus');
