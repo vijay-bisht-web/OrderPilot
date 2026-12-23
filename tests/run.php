@@ -1113,6 +1113,11 @@ $rowOk = ['awb_number' => 'D1AWB1', 'order_number' => 'BZ_T9', 'shipment_status'
 check('a new Delhivery shipment is created for the matching order', DelhiveryOneSync::apply($db, 1, $rowOk) === 'created' && scalar('SELECT COUNT(*) FROM shipments WHERE awb_number = ?', ['D1AWB1']) == 1);
 $d1Ship = $db->query("SELECT * FROM shipments WHERE awb_number = 'D1AWB1'")->fetch();
 check('it lands in the In transit stage and the order is shipped', ShipmentService::stage($d1Ship) === 'transit' && scalar('SELECT status FROM orders WHERE id = ?', [$d1Order]) === 'shipped');
+$db->prepare('DELETE FROM shipments WHERE awb_number = ?')->execute(['D1AWB1']);
+check('an order id with a -A reship suffix finds the plain order', DelhiveryOneSync::apply($db, 1, ['awb_number' => 'D1AWBA', 'order_number' => 'BZ_T9-A'] + $rowOk) === 'created' && (int) scalar('SELECT order_id FROM shipments WHERE awb_number = ?', ['D1AWBA']) === $d1Order);
+check('an unknown order id is still unmatched', DelhiveryOneSync::apply($db, 1, ['awb_number' => 'D1AWBZ', 'order_number' => 'BZ_NOPE-A'] + $rowOk) === 'unmatched');
+$db->prepare('DELETE FROM shipments WHERE awb_number = ?')->execute(['D1AWBA']);
+$db->prepare("INSERT INTO shipments (order_id, integration_id, courier, awb_number, status) VALUES (?, 1, 'delhivery', 'D1AWB1', 'Manifested')")->execute([$d1Order]);
 check('the same AWB again only updates', DelhiveryOneSync::apply($db, 1, $rowOk + []) === 'updated' && scalar('SELECT COUNT(*) FROM shipments WHERE awb_number = ?', ['D1AWB1']) == 1);
 $delivered = array_merge($rowOk, ['shipment_status' => 'DELIVERED', 'unmapped_shipment_status' => 'Delivered', 'delivered_date' => 1782200000000]);
 DelhiveryOneSync::apply($db, 1, $delivered);

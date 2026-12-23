@@ -212,6 +212,11 @@ class DelhiveryOneSync
         $statement->execute([$number, $number, '#' . ltrim($number, '#')]);
         $id = $statement->fetchColumn();
 
+        // Delhivery adds -A, -B... when the same order id is sent again (a reship or replacement parcel): try the plain number
+        if (!$id && preg_match('/^(.+?)-[A-Za-z]$/', $number, $m)) {
+            return self::orderId($db, $m[1]);
+        }
+
         return $id ? (int) $id : null;
     }
 
