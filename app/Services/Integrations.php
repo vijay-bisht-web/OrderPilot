@@ -59,6 +59,17 @@ class Integrations
             ],
             'required' => ['shop_domain', 'client_id', 'client_secret'],
         ],
+        // Private file storage for product images (PIM). Create an R2 API token limited to this one bucket: Object Read & Write.
+        'r2' => [
+            'title'  => 'Cloudflare R2 (file storage)',
+            'fields' => [
+                'account_id'        => ['label' => 'Account ID', 'help' => 'Cloudflare dashboard > R2 > Overview: the 32-character Account ID.'],
+                'access_key_id'     => ['label' => 'Access Key ID', 'help' => 'Shown once when you create the R2 API token.'],
+                'secret_access_key' => ['label' => 'Secret Access Key', 'secret' => true, 'help' => 'Shown once with the key. Paste it here only, never in a chat.'],
+                'bucket'            => ['label' => 'Bucket name', 'default' => 'orderpilot-pim-assets', 'help' => 'Keep the bucket private.'],
+            ],
+            'required' => ['account_id', 'access_key_id', 'secret_access_key', 'bucket'],
+        ],
         'woocommerce' => [
             'title'  => 'WooCommerce',
             'fields' => [
@@ -183,8 +194,29 @@ class Integrations
             }
         }
 
+        if ($provider === 'r2') {
+            $config['account_id'] = strtolower($config['account_id']);
+
+            if (!preg_match('/^[a-f0-9]{32}$/', $config['account_id'])) {
+                return [0, 'Account ID should be the 32-character ID from the R2 overview page.'];
+            }
+
+            if (!preg_match('/^[a-z0-9][a-z0-9.-]{2,62}$/', $config['bucket'])) {
+                return [0, 'Bucket name can only use lowercase letters, digits, dots and dashes.'];
+            }
+        }
+
         $label = $label !== '' ? mb_substr($label, 0, 100) : $definition['title'];
         $db    = getConnection();
+
+        // Older databases only know the first four providers: widen the list the first time R2 is saved
+        if ($provider === 'r2') {
+            try {
+                $db->exec("ALTER TABLE integrations MODIFY provider ENUM('delhivery','shopify','woocommerce','delhivery_one','r2') NOT NULL");
+            } catch (Throwable $exception) {
+                // already done, or no permission: the insert below says which
+            }
+        }
 
         if ($id) {
             $db->prepare('UPDATE integrations SET label = ?, config_encrypted = ?, is_active = ? WHERE id = ? AND provider = ?')

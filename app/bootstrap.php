@@ -23,7 +23,7 @@ define('ROOT_PATH', dirname(__DIR__));
 
 // Loads a class from the first folder that has a file with its name
 spl_autoload_register(function (string $class): void {
-    foreach (['Core', 'Services', 'Services/Delhivery', 'Services/Shopify', 'Services/WooCommerce', 'Controllers'] as $folder) {
+    foreach (['Core', 'Services', 'Services/Delhivery', 'Services/Shopify', 'Services/WooCommerce', 'Services/Storage', 'Controllers'] as $folder) {
         $file = __DIR__ . '/' . $folder . '/' . $class . '.php';
 
         if (is_file($file)) {

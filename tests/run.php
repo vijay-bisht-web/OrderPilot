@@ -1270,6 +1270,26 @@ $remRow = $remRows ? reset($remRows) : [];
 check('remittance csv: Delhivery column names are understood', $remErr === '' && ($remRow['awb'] ?? '') === '59756010030796' && ($remRow['amount'] ?? '') === '539.10' && ($remRow['utr'] ?? '') === 'AXIS1' && ($remRow['date'] ?? '') === '2026-12-22');
 unlink($tmp);
 
+// ---- R2 storage: Signature V4 checked against Amazon's own published examples ----
+$empty = hash('sha256', '');
+$v1 = R2Storage::sign('GET', '/test.txt', [], [
+    'host' => 'examplebucket.s3.amazonaws.com', 'range' => 'bytes=0-9', 'x-amz-content-sha256' => $empty, 'x-amz-date' => '20130524T000000Z',
+], $empty, 'AKIAIOSFODNN7EXAMPLE', 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', 'us-east-1', 's3', '20130524T000000Z');
+check('R2 signing matches the AWS header-signed example', $v1['signature'] === 'f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41');
+$v2 = R2Storage::sign('GET', '/test.txt', [
+    'X-Amz-Algorithm' => 'AWS4-HMAC-SHA256', 'X-Amz-Credential' => 'AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request',
+    'X-Amz-Date' => '20130524T000000Z', 'X-Amz-Expires' => '86400', 'X-Amz-SignedHeaders' => 'host',
+], ['host' => 'examplebucket.s3.amazonaws.com'], 'UNSIGNED-PAYLOAD', 'AKIAIOSFODNN7EXAMPLE', 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', 'us-east-1', 's3', '20130524T000000Z');
+check('R2 signing matches the AWS signed-link example', $v2['signature'] === 'aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404');
+$r2 = new R2Storage(['account_id' => str_repeat('a', 32), 'access_key_id' => 'K', 'secret_access_key' => 'S', 'bucket' => 'orderpilot-pim-assets']);
+$link = $r2->presignGet('products/1/a_b.jpg', 60);
+check('R2 signed link is for the right host and bucket and holds no secret', str_starts_with($link, 'https://' . str_repeat('a', 32) . '.r2.cloudflarestorage.com/orderpilot-pim-assets/products/1/a_b.jpg?') && !str_contains($link, 'S&') && str_contains($link, 'X-Amz-Signature='));
+$badKeys = 0;
+foreach (['../x', 'a//b', '/abs', 'a/../b', ''] as $bad) { try { $r2->presignGet($bad); } catch (InvalidArgumentException $e) { $badKeys++; } }
+check('R2 refuses storage keys that could leave the bucket', $badKeys === 5);
+$badAccount = false; try { new R2Storage(['account_id' => 'nope', 'access_key_id' => 'K', 'secret_access_key' => 'S', 'bucket' => 'b-ucket']); } catch (RuntimeException $e) { $badAccount = true; }
+check('R2 refuses a malformed account id', $badAccount);
+
 // ---- Data check and repair ----
 $db->exec('SET FOREIGN_KEY_CHECKS = 0');
 foreach (['payments', 'refunds', 'order_items', 'shipments', 'ndr_cases', 'cod_remittances', 'stock_movements', 'orders'] as $t) { $db->exec("DELETE FROM $t"); }

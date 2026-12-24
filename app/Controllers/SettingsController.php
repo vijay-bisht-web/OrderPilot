@@ -140,6 +140,7 @@ class SettingsController
                 'delhivery_one' => (new DelhiveryOneClient($id))->testConnection(),
                 'shopify'     => (new ShopifyClient($id))->testConnection(),
                 'woocommerce' => (new WooCommerceClient($id))->testConnection(),
+                'r2'          => (new R2Storage(Integrations::config($id)))->testConnection(),
             };
         } catch (Throwable $exception) {
             [$ok, $message] = [false, $exception->getMessage()];
