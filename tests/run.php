@@ -1251,6 +1251,10 @@ check('dashboard: a slice links to the matching Shipments filter', str_starts_wi
 $db->prepare("INSERT INTO cod_remittances (awb_number, order_id, amount, remitted_on, match_status) VALUES ('DASH2', ?, 500, CURDATE(), 'matched'), ('NOPE', NULL, 40, CURDATE(), 'unknown_awb')")->execute([$a2]);
 $fin = DashboardService::build($db, ['range' => '30d'])['finance'];
 check('dashboard: COD remitted counts only matched money', abs($fin['codRemitted'] - 500) < 0.01 && $fin['reconciliation']['matched'] === 1 && $fin['reconciliation']['unknown'] === 1);
+$db->prepare("UPDATE orders SET shipping_state = 'punjab' WHERE id = ?")->execute([$a1]);
+$db->prepare("UPDATE orders SET shipping_state = ' PUNJAB ', status = 'returned', rto_at = NOW() WHERE id = ?")->execute([$a2]);
+$geo = DashboardService::build($db, ['range' => '30d'])['states'];
+check('dashboard: states are merged whatever the spelling, and RTO is counted per state', ($geo['top'][0]['state'] ?? '') === 'Punjab' && $geo['top'][0]['orders'] === 2 && ($geo['rto'][0]['rto'] ?? 0) === 1 && ($geo['rto'][0]['rate'] ?? 0) == 50.0);
 $fb = DashboardService::build($db, ['range' => '30d', 'brand' => 902])['finance'];
 check('dashboard: finance respects the brand filter', $fb['codRemitted'] == 0 && $fb['reconciliation']['unknown'] === 0);
 check('dashboard: activity feed is newest first and links somewhere', ($feed = $ship['activity']) && $feed === array_values($feed) && $feed[0]['link'] !== '' && array_column($feed, 'ts') === (function ($t) { rsort($t); return $t; })(array_column($feed, 'ts')));

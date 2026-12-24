@@ -22,6 +22,28 @@ class DashboardService
     private const SALE   = "o.status NOT IN ('cancelled','returned')";
     private const BRAND_MANUAL = -1;
 
+    /** Where orders come from and where parcels come back (RTO) from, by delivery state, for the chosen period. */
+    private static function states(PDO $db, array $p, string $bSql, array $bArgs): array
+    {
+        $rows = self::run($db,
+            "SELECT UPPER(TRIM(o.shipping_state)) AS st, COUNT(*) AS orders, SUM(o.rto_at IS NOT NULL) AS rto
+             FROM orders o WHERE o.status <> 'cancelled' AND TRIM(o.shipping_state) <> ''
+               AND o.created_at >= ? AND o.created_at < ? $bSql GROUP BY st",
+            array_merge([$p['from']->format('Y-m-d 00:00:00'), (clone $p['to'])->modify('+1 day')->format('Y-m-d 00:00:00')], $bArgs))->fetchAll();
+
+        $total = array_sum(array_column($rows, 'orders'));
+        $shape = fn ($r) => ['state' => ucwords(strtolower($r['st'])), 'orders' => (int) $r['orders'], 'rto' => (int) $r['rto'],
+                             'share' => $total ? round($r['orders'] / $total * 100, 1) : 0, 'rate' => $r['orders'] ? round($r['rto'] / $r['orders'] * 100, 1) : 0];
+
+        $top = $rows;
+        usort($top, fn ($a, $b) => [$b['orders'], $a['st']] <=> [$a['orders'], $b['st']]);
+
+        $rto = array_filter($rows, fn ($r) => (int) $r['rto'] > 0);
+        usort($rto, fn ($a, $b) => [$b['rto'], $b['orders']] <=> [$a['rto'], $a['orders']]);
+
+        return ['total' => (int) $total, 'top' => array_map($shape, array_slice($top, 0, 6)), 'rto' => array_map($shape, array_slice($rto, 0, 6))];
+    }
+
     /** Turns the request (range, from, to, group, brand) into safe, ready-to-use values. */
     public static function params(PDO $db, array $in): array
     {
@@ -123,6 +145,7 @@ class DashboardService
             'inventory' => self::inventory($db, $p, $bSql, $bArgs, $stock),
             'finance'   => self::finance($db, $p, $bSql, $bArgs, $now),
             'activity'  => self::activity($db, $bSql, $bArgs),
+            'states'    => self::states($db, $p, $bSql, $bArgs),
             'alerts'    => self::alerts($db, $bSql, $bArgs, $stock),
         ];
     }

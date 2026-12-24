@@ -374,6 +374,22 @@
         }).join('') : '<li class="dempty">No sales in this period.</li>';
     }
 
+    // ---- top states and top RTO states --------------------------------------------------------
+    function renderStates() {
+        var s = data.states, topMax = s.top.reduce(function (m, t) { return Math.max(m, t.orders); }, 1),
+            rtoMax = s.rto.reduce(function (m, t) { return Math.max(m, t.rto); }, 1);
+        $('stateList').innerHTML = s.top.length ? s.top.map(function (t, i) {
+            return '<li><span class="drank">' + (i + 1) + '</span><span class="dtxt"><b title="' + esc(t.state) + '">' + esc(t.state) + '</b>'
+                 + '<span class="dbar"><i style="width:' + Math.max(4, t.orders / topMax * 100).toFixed(1) + '%"></i></span></span>'
+                 + '<span class="dnums"><b>' + num.format(t.orders) + ' orders</b><em>' + t.share + '% of all</em></span></li>';
+        }).join('') : '<li class="dempty">No orders with a state in this period.</li>';
+        $('rtoList').innerHTML = s.rto.length ? s.rto.map(function (t, i) {
+            return '<li><span class="drank">' + (i + 1) + '</span><span class="dtxt"><b title="' + esc(t.state) + '">' + esc(t.state) + '</b>'
+                 + '<span class="dbar bad"><i style="width:' + Math.max(4, t.rto / rtoMax * 100).toFixed(1) + '%"></i></span></span>'
+                 + '<span class="dnums"><b>' + num.format(t.rto) + ' RTO</b><em>' + t.rate + '% of ' + num.format(t.orders) + '</em></span></li>';
+        }).join('') : '<li class="dempty">No RTO in this period.</li>';
+    }
+
     // ---- recent activity -----------------------------------------------------------------------
     function renderActivity() {
         var rows = data.activity.filter(function (a) { return state.act === 'all' || a.type === state.act; });
@@ -401,7 +417,7 @@
 
     function render() {
         C = colours();
-        renderBar(); renderKpis(); renderRevenue(); renderVolume(); renderShipments(); renderInventory(); renderFinance(); renderTop(); renderActivity();
+        renderBar(); renderKpis(); renderRevenue(); renderVolume(); renderShipments(); renderInventory(); renderFinance(); renderTop(); renderStates(); renderActivity();
     }
     render();
 

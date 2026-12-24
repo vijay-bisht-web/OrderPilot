@@ -107,6 +107,16 @@ $initial  = strtoupper(mb_substr((string) ($_SESSION['admin_name'] ?? 'A'), 0, 1
             <ul class="dtop" id="topList"></ul>
         </article>
 
+        <article class="card dcard span-6">
+            <div class="dhead"><div><h2>Top states</h2><div class="dnote">Where orders are coming from in this period.</div></div></div>
+            <ul class="dtop" id="stateList"></ul>
+        </article>
+
+        <article class="card dcard span-6">
+            <div class="dhead"><div><h2>Top RTO states</h2><div class="dnote">Where most parcels come back from. The % is RTO out of that state's orders.</div></div></div>
+            <ul class="dtop" id="rtoList"></ul>
+        </article>
+
         <article class="card dcard span-12">
             <div class="dhead">
                 <div><h2>Recent activity</h2></div>

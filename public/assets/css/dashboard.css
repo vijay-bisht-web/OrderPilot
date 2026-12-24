@@ -113,6 +113,8 @@
 .drank { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-size: .78rem; font-weight: 700; color: var(--accent); background: var(--accent-soft); }
 .dbar { display: block; height: 6px; margin-top: 6px; border-radius: 4px; background: var(--accent-soft); overflow: hidden; }
 .dbar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent), #7a6ee0); animation: dgrow .8s var(--ease-out) both; transform-origin: left; }
+.dbar.bad { background: color-mix(in srgb, var(--bad) 16%, transparent); }
+.dbar.bad i { background: linear-gradient(90deg, var(--bad), color-mix(in srgb, var(--bad) 60%, #fff)); }
 @keyframes dgrow { from { transform: scaleX(0); } }
 .dnums { display: grid; text-align: right; } .dnums b { font-size: .84rem; } .dnums em { font-style: normal; font-size: .74rem; color: var(--muted); }
 
