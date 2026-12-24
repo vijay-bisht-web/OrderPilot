@@ -2,9 +2,29 @@
 
 class PaymentController
 {
+    /** The remittance-number column is added the first time it is needed, so nobody has to import a migration. */
+    private static function ensureColumn(PDO $db): void
+    {
+        static $done = false;
+
+        if ($done) {
+            return;
+        }
+        $done = true;
+
+        try {
+            if (!$db->query("SHOW COLUMNS FROM cod_remittances LIKE 'remittance_number'")->fetch()) {
+                $db->exec('ALTER TABLE cod_remittances ADD COLUMN remittance_number VARCHAR(60) NULL AFTER utr, ADD INDEX idx_remittance_number (remittance_number)');
+            }
+        } catch (Throwable $exception) {
+            // no permission to alter: the pages below still work, just without remittance numbers
+        }
+    }
+
     public function index(): void
     {
         $db = getConnection();
+        self::ensureColumn($db);
 
         $codDue = $db->query(
             "SELECT o.id AS order_id, o.order_number, o.delivered_at, o.shipping_name, p.amount,
@@ -94,7 +114,8 @@ class PaymentController
         $aliases = [
             'awb'    => ['waybill', 'waybill number', 'waybill no', 'awb number', 'awb no', 'awb no.', 'tracking number', 'tracking id'],
             'amount' => ['cod amount', 'collected amount', 'amount collected', 'remittance amount', 'cod collected', 'total remittance', 'cod'],
-            'utr'    => ['transaction id', 'transaction_id', 'utr number', 'utr no', 'remittance number'],
+            'utr'    => ['transaction id', 'transaction_id', 'utr number', 'utr no'],
+            'remittance_number' => ['remittance number', 'remittance no', 'remittance id', 'remittance_no'],
             'date'   => ['remittance date', 'credited on', 'credit date', 'remitted on'],
         ];
 
@@ -107,7 +128,15 @@ class PaymentController
                 redirect('/payments');
             }
 
+            // Delhivery names a download after its remittance number (R634092026122900001...); a typed number covers one file
+            $fileNumber = preg_match('/R\d{10,}/i', (string) $file['name'], $m) ? strtoupper($m[0]) : '';
+            if ($fileNumber === '' && count($files) === 1) {
+                $fileNumber = strtoupper(mb_substr(preg_replace('/[^A-Za-z0-9]/', '', (string) ($_POST['remittance_number'] ?? '')), 0, 60));
+            }
+
             foreach ($part as $row) {
+                $row['remittance_number'] = strtoupper(mb_substr(preg_replace('/[^A-Za-z0-9]/', '', $row['remittance_number'] ?? ''), 0, 60)) ?: $fileNumber;
+
                 // A remittance Delhivery has not paid yet must not close the order
                 $state = strtolower($row['state'] ?? $row['status'] ?? '');
                 if ($state !== '' && !in_array($state, ['completed', 'complete', 'paid', 'credited', 'success'], true)) {
@@ -123,6 +152,7 @@ class PaymentController
         }
 
         $db = getConnection();
+        self::ensureColumn($db);
         $counts = ['matched' => 0, 'amount_mismatch' => 0, 'unknown_awb' => 0, 'skipped' => 0, 'invalid' => 0];
 
         $db->beginTransaction();
@@ -131,8 +161,9 @@ class PaymentController
         $shipment = $db->prepare('SELECT s.order_id FROM shipments s WHERE s.awb_number = ?');
         $payment  = $db->prepare("SELECT id, amount, method, status FROM payments WHERE order_id = ? ORDER BY id LIMIT 1");
         $insert   = $db->prepare(
-            'INSERT INTO cod_remittances (awb_number, order_id, amount, expected_amount, utr, remitted_on, match_status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO cod_remittances (awb_number, order_id, amount, expected_amount, utr, remitted_on, match_status, remittance_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         );
+        $label    = $db->prepare('UPDATE cod_remittances SET remittance_number = ? WHERE awb_number = ? AND remittance_number IS NULL');
 
         foreach ($rows as $row) {
             $awb    = $row['awb'];
@@ -145,6 +176,9 @@ class PaymentController
 
             $exists->execute([$awb]);
             if ($exists->fetchColumn()) {
+                if (($row['remittance_number'] ?? '') !== '') {
+                    try { $label->execute([$row['remittance_number'], $awb]); } catch (Throwable $e) { /* column missing */ }
+                }
                 $counts['skipped']++;
                 continue;
             }
@@ -156,7 +190,7 @@ class PaymentController
             $orderId = $shipment->fetchColumn();
 
             if (!$orderId) {
-                $insert->execute([$awb, null, $amount, null, $utr, $date, 'unknown_awb']);
+                $insert->execute([$awb, null, $amount, null, $utr, $date, 'unknown_awb', $row['remittance_number'] ?: null]);
                 $counts['unknown_awb']++;
                 continue;
             }
@@ -166,11 +200,11 @@ class PaymentController
             $expected = ($pay && $pay['method'] === 'cod') ? (float) $pay['amount'] : 0.0;
 
             if ($pay && $pay['method'] === 'cod' && abs((float) $amount - $expected) <= 0.5) {
-                $insert->execute([$awb, $orderId, $amount, $expected, $utr, $date, 'matched']);
+                $insert->execute([$awb, $orderId, $amount, $expected, $utr, $date, 'matched', $row['remittance_number'] ?: null]);
                 self::markRemitted($db, (int) $pay['id'], $date);
                 $counts['matched']++;
             } else {
-                $insert->execute([$awb, $orderId, $amount, $expected, $utr, $date, 'amount_mismatch']);
+                $insert->execute([$awb, $orderId, $amount, $expected, $utr, $date, 'amount_mismatch', $row['remittance_number'] ?: null]);
                 $counts['amount_mismatch']++;
             }
         }
@@ -183,6 +217,69 @@ class PaymentController
             $counts['matched'], $counts['amount_mismatch'], $counts['unknown_awb'], $counts['skipped'], $counts['invalid']
         ));
         redirect('/payments');
+    }
+
+    /** Reads fresh shipment and delivery news from Delhivery, so "delivered, money not received yet" is up to date. */
+    public function sync(): void
+    {
+        checkCsrf();
+        set_time_limit(300);
+        session_write_close();
+        logActivity('payments_sync');
+
+        try {
+            $result = DelhiveryOneSync::run(getConnection(), 14);
+            DataHealth::repair(getConnection());
+            session_start();
+            flash($result['unmatched'] ? 'warning' : 'success', 'Delhivery One: ' . $result['message']);
+        } catch (Throwable $exception) {
+            @session_start();
+            flash('danger', 'Delhivery One: ' . $exception->getMessage());
+        }
+
+        redirect(backTo('/payments'));
+    }
+
+    /** One row per Delhivery remittance number: date, transaction id, how many orders and how much. */
+    public function remittances(): void
+    {
+        $db = getConnection();
+        self::ensureColumn($db);
+
+        $groups = $db->query(
+            "SELECT COALESCE(remittance_number, '') AS number, MAX(remitted_on) AS on_date, MAX(utr) AS utr,
+                    COUNT(*) AS orders, SUM(amount) AS total, SUM(match_status IN ('amount_mismatch','unknown_awb')) AS problems
+             FROM cod_remittances GROUP BY COALESCE(remittance_number, '') ORDER BY MAX(remitted_on) DESC, MAX(id) DESC LIMIT 300"
+        )->fetchAll();
+
+        view('remittances', compact('groups'));
+    }
+
+    /** The orders and AWBs that were paid inside one remittance number. */
+    public function remittanceView(): void
+    {
+        $db     = getConnection();
+        $number = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($_GET['no'] ?? '')));
+
+        $statement = $db->prepare(
+            "SELECT r.*, o.order_number, o.shipping_name FROM cod_remittances r LEFT JOIN orders o ON o.id = r.order_id
+             WHERE COALESCE(r.remittance_number, '') = ? ORDER BY r.id"
+        );
+        $statement->execute([$number]);
+        $rows = $statement->fetchAll();
+
+        if (!$rows) {
+            errorPage(404, 'Remittance not found');
+        }
+
+        if (isset($_GET['csv'])) {
+            csvDownload('remittance-' . ($number ?: 'unlabelled') . '.csv', ['awb', 'order', 'customer', 'amount', 'utr', 'date', 'result'], array_map(
+                fn ($r) => [$r['awb_number'], $r['order_number'] ?? '', $r['shipping_name'] ?? '', $r['amount'], $r['utr'] ?? '', $r['remitted_on'] ?? '', $r['match_status']],
+                $rows
+            ));
+        }
+
+        view('remittance_detail', compact('rows', 'number'));
     }
 
     /**

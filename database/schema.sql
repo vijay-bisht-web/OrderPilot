@@ -233,6 +233,7 @@ CREATE TABLE cod_remittances (
     amount          DECIMAL(10,2) NOT NULL,
     expected_amount DECIMAL(10,2) NULL,
     utr             VARCHAR(100) NULL,
+    remittance_number VARCHAR(60) NULL,
     remitted_on     DATE NULL,
     match_status    ENUM('matched','amount_mismatch','unknown_awb','accepted') NOT NULL,
     imported_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

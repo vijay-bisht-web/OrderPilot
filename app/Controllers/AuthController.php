@@ -7,6 +7,11 @@ class AuthController
 
     public function showLogin(string $error = ''): void
     {
+        // Already signed in (your browser kept the session): the login form would only confuse, go to the app
+        if ($error === '' && isset($_SESSION['admin_id'])) {
+            redirect('/');
+        }
+
         $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 
         // The login page script asks for JSON so it can show a popup without reloading the page

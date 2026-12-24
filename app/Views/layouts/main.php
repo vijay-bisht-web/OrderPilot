@@ -124,7 +124,7 @@ $menu = $isPim ? [
                 // Pages opened from another page get a "<" that goes back to where you came from (the address below is the fallback)
                 $backMap  = ['/orders/view' => '/orders', '/orders/new' => '/orders', '/products/variants' => '/products',
                              '/inventory/history' => '/inventory', '/inventory/log' => '/inventory', '/settings/edit' => '/settings',
-                             '/settings/unlock' => '/settings', '/settings/delhivery-tools' => '/settings', '/account' => '/', '/security' => '/', '/pim/product' => '/pim/catalogue'];
+                             '/settings/unlock' => '/settings', '/settings/delhivery-tools' => '/settings', '/account' => '/', '/security' => '/', '/pim/product' => '/pim/catalogue', '/payments/remittances' => '/payments', '/payments/remittances/view' => '/payments/remittances'];
                 $backHref = $backMap[$path] ?? null;
                 ?>
                 <?php if ($backHref): ?>

@@ -1,4 +1,13 @@
-<h1 class="h4 mb-3">Payments</h1>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="h4 mb-0">Payments</h1>
+    <div class="d-flex gap-2">
+        <a href="/payments/remittances" class="btn btn-outline-secondary btn-sm">Remittances</a>
+        <form method="post" action="/payments/sync" data-confirm="Read the last 14 days of shipments from Delhivery now? This can take a minute.">
+            <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+            <button class="btn btn-primary btn-sm">Sync Delhivery shipments</button>
+        </form>
+    </div>
+</div>
 
 <div class="row g-3 mb-4">
     <div class="col-md-4"><div class="card"><div class="card-body">
@@ -23,6 +32,7 @@
     <form method="post" action="/payments/remittance" enctype="multipart/form-data" class="d-flex gap-2 align-items-center">
         <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
         <input type="file" name="file[]" accept=".csv" multiple class="form-control form-control-sm" style="max-width: 320px;" required>
+        <input name="remittance_number" class="form-control form-control-sm" style="max-width: 220px;" placeholder="Remittance no. (optional)">
         <button class="btn btn-primary btn-sm">Upload</button>
         <a href="/payments/remittance-template" class="btn btn-outline-secondary btn-sm">Template</a>
     </form>
