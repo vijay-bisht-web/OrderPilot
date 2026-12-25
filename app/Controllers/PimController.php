@@ -27,7 +27,17 @@ final class PimController
     public function dashboard(): void
     {
         $catalogue = $this->catalogueService();
-        $this->page('dashboard', ['counts' => $catalogue->summary(), 'recent' => $catalogue->products('', '', 5, 1)['rows']]);
+        $db = getConnection();
+        $markets = [];
+        foreach (Marketplace::CHANNELS as $channel => $unused) {
+            foreach (Marketplace::COMPANIES as $company => $name) {
+                $markets[$channel][$company] = [
+                    'connected' => Marketplace::connection($channel, $company) !== null,
+                    'listed' => Marketplace::counts($db, $channel, $company)['listed'],
+                ];
+            }
+        }
+        $this->page('dashboard', ['counts' => $catalogue->summary(), 'recent' => $catalogue->products('', '', 5, 1)['rows'], 'markets' => $markets]);
     }
 
     public function catalogue(): void

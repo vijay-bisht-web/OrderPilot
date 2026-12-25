@@ -41,83 +41,29 @@ $quality = [
 $missing = static fn ($value): bool => trim((string) $value) === '';
 ?>
 <section class="pim-page">
+    <?php if ($section !== 'dashboard'): ?>
     <div class="page-head">
         <div>
             <h1 class="h3"><?= e($heading) ?></h1>
             <p class="sub mb-0"><?= e($subtitle) ?></p>
         </div>
-        <?php if ($section === 'catalogue' || $section === 'dashboard'): ?>
+        <?php if ($section === 'catalogue'): ?>
             <div class="d-flex flex-wrap gap-2">
                 <?php if ($section === 'catalogue'): ?>
                     <a class="btn btn-outline-primary" href="/pim/export"><?= icon('file', 16) ?> Export CSV</a>
                 <?php endif; ?>
                 <form method="post" action="/pim/shopify-sync" class="m-0" data-confirm="Copy products from Shopify? New products and pictures are added; text and prices already here are not overwritten.">
                     <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
-                    <input type="hidden" name="back" value="<?= $section === 'catalogue' ? '/pim/catalogue' : '/pim' ?>">
+                    <input type="hidden" name="back" value="/pim/catalogue">
                     <button class="btn btn-primary"><?= icon('refresh', 16) ?> Sync from Shopify</button>
                 </form>
             </div>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
 
     <?php if ($section === 'dashboard'): ?>
-        <div class="pim-metrics">
-            <?php foreach ([
-                ['Products', $counts['total'], '/pim/catalogue', 'package'],
-                ['Active products', $counts['active'], '/pim/catalogue?filter=active', 'check'],
-                ['Variants', $counts['variants'], '/pim/variants', 'bag'],
-                ['Content complete', $counts['complete'], '/pim/catalogue?filter=complete', 'check'],
-            ] as [$label, $number, $href, $symbol]): ?>
-                <a class="card pim-metric tint-<?= e($symbol) ?>" href="<?= e($href) ?>">
-                    <span class="pim-metric-icon"><?= icon($symbol, 20) ?></span>
-                    <span class="small text-secondary"><?= e($label) ?></span>
-                    <strong><?= number_format($number) ?></strong>
-                </a>
-            <?php endforeach; ?>
-        </div>
-        <?php $percent = $counts['total'] ? (int) round(100 * $counts['complete'] / $counts['total']) : 0; ?>
-        <div class="pim-dashboard-grid mt-3">
-            <div class="card card-body pim-quality">
-                <div>
-                    <h2 class="h5 mb-1">Catalogue completeness</h2>
-                    <p class="small text-secondary mb-3">Description, SEO title, SEO description and at least one variant.</p>
-                </div>
-                <?php if ($counts['total']): ?>
-                    <div class="pim-meter">
-                        <div class="pim-ring" role="img" aria-label="<?= $percent ?> percent complete" style="--pim-percent: <?= $percent ?>%">
-                            <span><?= $percent ?>%</span>
-                        </div>
-                        <div><strong><?= number_format($counts['complete']) ?> of <?= number_format($counts['total']) ?></strong><p class="text-secondary small mb-0">Products complete</p></div>
-                    </div>
-                <?php else: ?>
-                    <div class="pim-empty">Import or create products in OrderPilot to start measuring completeness.</div>
-                <?php endif; ?>
-                <a href="/pim/data-check" class="btn btn-outline-primary btn-sm align-self-start mt-3">Review data checks</a>
-            </div>
-            <div class="card card-body">
-                <h2 class="h5 mb-3">Needs attention</h2>
-                <?php foreach ($quality as $key => [$label, $filterKey, $why]): ?>
-                    <a class="pim-check" href="/pim/catalogue?filter=<?= e($filterKey) ?>">
-                        <span><?= e($label) ?></span>
-                        <strong class="<?= $counts[$key] ? 'pim-count-warn' : 'pim-count-ok' ?>"><?= number_format($counts[$key]) ?> <?= icon('chevron', 14) ?></strong>
-                    </a>
-                <?php endforeach; ?>
-            </div>
-        </div>
-        <div class="card pim-table-card mt-3">
-            <div class="pim-card-heading"><h2 class="h5 mb-0">Recently added products</h2><a href="/pim/catalogue">View catalogue</a></div>
-            <div class="table-responsive">
-                <table class="table align-middle mb-0">
-                    <thead><tr><th scope="col">Product</th><th scope="col">Variants</th><th scope="col">Content</th><th scope="col">Shopify</th><th scope="col">Flipkart</th><th scope="col">Amazon</th></tr></thead>
-                    <tbody>
-                    <?php foreach ($recent as $row): ?>
-                        <tr><td><div class="pim-product"><?= $thumb($row['image_url']) ?><a href="/pim/product?id=<?= (int) $row['id'] ?>"><?= e($row['name']) ?></a></div></td><td><?= (int) $row['variants'] ?></td><td><span class="pim-pill <?= $row['complete'] ? 'good' : 'warn' ?>"><?= $row['complete'] ? 'Complete' : 'Needs attention' ?></span></td><td><?= $shopifyPill($row['on_shopify']) ?></td><td><?= $chips($row['listings'], 'flipkart') ?></td><td><?= $chips($row['listings'], 'amazon') ?></td></tr>
-                    <?php endforeach; ?>
-                    <?php if (!$recent): ?><tr><td colspan="6" class="pim-empty">No products yet. Press "Sync from Shopify" above.</td></tr><?php endif; ?>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+        <?php require __DIR__ . '/dashboard.php'; ?>
 
     <?php elseif ($section === 'catalogue' || $section === 'variants'): ?>
         <form class="pim-filter card card-body mb-3" method="get" action="<?= $section === 'catalogue' ? '/pim/catalogue' : '/pim/variants' ?>">

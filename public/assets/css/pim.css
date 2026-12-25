@@ -143,3 +143,98 @@
 .content .table a.pim-chip.inactive, .content .table a.pim-chip.error { border: 1.5px solid var(--warn); color: var(--warn); }
 .content .table a.pim-chip.none { border: 1px solid var(--line-strong); text-decoration: line-through; }
 .pim-check .icon { transform: rotate(-90deg); }
+
+/* ---- Colourful PIM dashboard. White text sits only on colours dark enough to read. ---- */
+.pim-page .violet { --a: #5b3fd6; --b: #8a4fe0; }
+.pim-page .green  { --a: #047857; --b: #0e8f7e; }
+.pim-page .orange { --a: #b84a0c; --b: #cf5a14; }
+.pim-page .pink   { --a: #b8246b; --b: #d03c6a; }
+
+.pimx-hero { position: relative; overflow: hidden; display: grid; gap: 14px; padding: 26px; margin-bottom: 16px; border-radius: 22px; color: #fff;
+    background: linear-gradient(120deg, #4c2fbf 0%, #9b2d9b 45%, #c9356a 75%, #c2540f 100%); box-shadow: 0 18px 40px -20px rgba(91, 63, 214, .8); }
+.pimx-hero::after { content: ""; position: absolute; width: 320px; height: 320px; right: -80px; top: -140px; border-radius: 50%; background: rgba(255,255,255,.13); pointer-events: none; }
+.pimx-hero h1 { font-size: 1.7rem; font-weight: 700; letter-spacing: -.03em; margin: 0 0 2px; color: #fff; }
+.pimx-hero p { margin: 0; opacity: .92; }
+.pimx-search { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; max-width: 620px; padding: 6px 6px 6px 16px; border-radius: 14px; background: #fff; color: #5b3fd6; }
+.pimx-search:focus-within { box-shadow: 0 0 0 3px rgba(255,255,255,.6); }
+.pimx-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #1d1b33; }
+.pimx-search button { border: 0; border-radius: 10px; min-height: 40px; padding: 0 18px; font-weight: 650; color: #fff; background: #4c2fbf; }
+.pimx-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; }
+.pimx-action { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 15px; border-radius: 12px; border: 1px solid rgba(255,255,255,.45); background: rgba(255,255,255,.14); color: #fff; font-weight: 600; font-size: .86rem; text-decoration: none; transition: background-color var(--t-tap) var(--ease-out), transform var(--t-tap) var(--ease-out); }
+.pimx-action:hover { color: #fff; background: rgba(255,255,255,.26); transform: translateY(-1px); }
+.pimx-action.primary { background: #fff; color: #4c2fbf; border-color: #fff; }
+.pimx-action.primary:hover { color: #4c2fbf; background: #f3efff; }
+
+.pimx-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.pimx-stat { display: flex; flex-direction: column; gap: 4px; padding: 18px; min-width: 0; border-radius: 18px; color: #fff; text-decoration: none; background: linear-gradient(135deg, var(--a), var(--b)); box-shadow: 0 14px 28px -16px var(--a); transition: transform var(--t-panel) var(--ease-out); }
+.pimx-stat:hover { color: #fff; transform: translateY(-3px); }
+.pimx-stat strong { font-size: 2.1rem; line-height: 1.1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.pimx-stat-icon { display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 8px; border-radius: 13px; background: rgba(255,255,255,.2); }
+
+.pimx-title { font-size: 1.05rem; font-weight: 700; margin: 24px 0 12px; }
+.pimx-channels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.pimx-channel.shopify  { --c: #2f7d32; }
+.pimx-channel.flipkart { --c: #2563d9; }
+.pimx-channel.amazon   { --c: #c26100; }
+.content .card.pimx-channel { padding: 18px; border-top: 5px solid var(--c); }
+.pimx-channel header { display: flex; justify-content: space-between; align-items: center; }
+.pimx-channel h3 { font-size: 1.15rem; font-weight: 750; margin: 0; color: var(--c); }
+.pimx-channel header a { font-size: .82rem; font-weight: 650; color: var(--c); }
+.pimx-note { font-size: .8rem; color: var(--muted); margin: 2px 0 10px; }
+.pimx-row { display: block; padding: 9px 10px; margin: 0 -10px; border-radius: 11px; color: var(--ink); text-decoration: none; }
+.pimx-row:hover { color: var(--ink); background: color-mix(in srgb, var(--c) 10%, transparent); }
+.pimx-row-top { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: .86rem; font-weight: 600; }
+.pimx-row-top em { font-style: normal; font-size: .76rem; padding: 1px 10px; border-radius: 99px; color: #fff; background: var(--c); }
+.pimx-bar { display: block; height: 8px; border-radius: 99px; overflow: hidden; background: color-mix(in srgb, var(--c) 16%, transparent); }
+.pimx-bar > span { display: block; height: 100%; border-radius: 99px; background: var(--c); }
+.pimx-link { font-size: .82rem; font-weight: 600; }
+:root[data-theme="dark"] .pimx-channel.shopify  { --c: #4caf50; }
+:root[data-theme="dark"] .pimx-channel.flipkart { --c: #5c93f5; }
+:root[data-theme="dark"] .pimx-channel.amazon   { --c: #f59a3c; }
+:root[data-theme="dark"] .pimx-row-top em { color: #0b1220; }
+
+.pimx-fix-grid { display: grid; grid-template-columns: 1.6fr repeat(4, minmax(0, 1fr)); gap: 14px; }
+.content .card.pimx-score { flex-direction: row; align-items: center; gap: 16px; }
+.pimx-ring { flex: none; position: relative; display: grid; place-items: center; width: 92px; height: 92px; border-radius: 50%; background: conic-gradient(#8a4fe0 0, #d03c6a var(--pim-percent), var(--line) 0); }
+.pimx-ring::before { content: ""; position: absolute; inset: 10px; border-radius: 50%; background: var(--glass-strong); }
+.pimx-ring span { position: relative; font-weight: 750; font-size: 1.2rem; }
+.content .card.pimx-fix { padding: 16px; gap: 2px; text-decoration: none; color: var(--ink); background: color-mix(in srgb, var(--a) 13%, var(--glass-strong)); border-color: color-mix(in srgb, var(--a) 40%, transparent); }
+.content .card.pimx-fix:hover { border-color: var(--a); }
+.pimx-fix strong { font-size: 1.8rem; line-height: 1.1; color: var(--a); }
+.pimx-fix span { font-weight: 600; font-size: .86rem; }
+.pimx-fix small { color: var(--muted); }
+:root[data-theme="dark"] .pimx-fix strong { color: color-mix(in srgb, var(--b) 55%, #fff); }
+
+@media (max-width: 1199px) { .pimx-channels { grid-template-columns: minmax(0, 1fr); } .pimx-fix-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pimx-score { grid-column: 1 / -1; } }
+@media (max-width: 767px)  { .pimx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pimx-hero { padding: 18px; } }
+
+.pimx-hero h1, .pimx-hero h1 * { color: #fff !important; }
+
+/* PIM has its own violet identity, so it never looks like the order screens */
+.workspace-pim .bg-mesh { background:
+    radial-gradient(800px 520px at 6% -6%, rgba(138,79,224,.30), transparent 62%),
+    radial-gradient(760px 520px at 100% 8%, rgba(240,96,140,.24), transparent 60%),
+    radial-gradient(900px 620px at 60% 108%, rgba(255,170,80,.24), transparent 62%); }
+.workspace-pim { background: #f7f4fd; }
+:root[data-theme="dark"] .workspace-pim { background: #15122b; }
+.workspace-pim .brand-mark,
+.workspace-pim .side-link.active,
+.workspace-pim .workspace-switch a[aria-current="page"] { background: linear-gradient(135deg, #5b3fd6, #a8379f) !important; color: #fff !important; }
+.workspace-pim .content .btn-primary { background: linear-gradient(135deg, #5b3fd6, #a8379f); border-color: transparent; box-shadow: 0 6px 16px rgba(91,63,214,.3); }
+.workspace-pim .content .btn-primary.btn-primary:hover { background: linear-gradient(135deg, #4c2fbf, #8f2b88); }
+.workspace-pim .pim-companies a[aria-current="page"] { background: linear-gradient(135deg, #5b3fd6, #a8379f); color: #fff; box-shadow: 0 4px 12px -4px #5b3fd6; }
+
+.workspace-pim { --accent: #5b3fd6; --accent-600: #432aa8; --accent-soft: rgba(91,63,214,.11);
+    --bs-link-color: #5b3fd6; --bs-link-color-rgb: 91,63,214; --bs-link-hover-color: #432aa8; --bs-link-hover-color-rgb: 67,42,168; }
+:root[data-theme="dark"] .workspace-pim { --accent: #b3a1ff; --accent-600: #cbbfff; --accent-soft: rgba(179,161,255,.16);
+    --bs-link-color: #b3a1ff; --bs-link-color-rgb: 179,161,255; --bs-link-hover-color: #cbbfff; --bs-link-hover-color-rgb: 203,191,255; }
+:root[data-theme="dark"] .workspace-pim .pim-companies a[aria-current="page"] { color: #fff; }
+:root[data-theme="dark"] body.workspace-pim { --glass: rgba(40,32,74,.66); --glass-strong: rgba(36,29,66,.92); --glass-edge: rgba(190,170,255,.12); background: #15122b; }
+:root[data-theme="dark"] body.workspace-pim .bg-mesh { background:
+    radial-gradient(800px 520px at 6% -6%, rgba(122,80,220,.34), transparent 62%),
+    radial-gradient(760px 520px at 100% 8%, rgba(208,60,106,.22), transparent 60%),
+    radial-gradient(900px 620px at 60% 108%, rgba(194,84,15,.18), transparent 62%); }
+:root[data-theme="dark"] body.workspace-pim .sidebar,
+:root[data-theme="dark"] body.workspace-pim .topbar,
+:root[data-theme="dark"] body.workspace-pim .content .card { background: rgba(36,29,66,.82); }
+:root[data-theme="dark"] body.workspace-pim .content .card.pimx-fix { background: color-mix(in srgb, var(--a) 24%, #1d1838); }
