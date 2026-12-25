@@ -23,7 +23,7 @@ define('ROOT_PATH', dirname(__DIR__));
 
 // Loads a class from the first folder that has a file with its name
 spl_autoload_register(function (string $class): void {
-    foreach (['Core', 'Services', 'Services/Delhivery', 'Services/Shopify', 'Services/WooCommerce', 'Services/Storage', 'Controllers'] as $folder) {
+    foreach (['Core', 'Services', 'Services/Delhivery', 'Services/Shopify', 'Services/WooCommerce', 'Services/Storage', 'Services/Marketplace', 'Controllers'] as $folder) {
         $file = __DIR__ . '/' . $folder . '/' . $class . '.php';
 
         if (is_file($file)) {
@@ -127,7 +127,7 @@ if (PHP_SAPI !== 'cli') {
         "default-src 'self'",
         "script-src 'self' 'nonce-" . CSP_NONCE . "'" . (turnstileEnabled() ? ' https://challenges.cloudflare.com' : ''),
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob:",
+        "img-src 'self' data: blob: https://cdn.shopify.com",
         "font-src 'self'",
         "connect-src 'self'",
         'frame-src ' . (turnstileEnabled() ? 'https://challenges.cloudflare.com' : "'none'"),

@@ -1,18 +1,37 @@
 <?php
 $headings = [
-    'dashboard' => ['Product overview', 'Read-only preview of your catalogue quality and product distribution.'],
-    'catalogue' => ['Product catalogue', 'Shared product master from OrderPilot. Browse and export without changing live products.'],
+    'dashboard' => ['Product overview', 'Catalogue quality, and where each product is listed.'],
+    'marketplace' => ['', 'Listing status for each company, matched by SKU. Checking only reads from the marketplace.'],
+    'catalogue' => ['Product catalogue', 'Every product, with its Shopify, Flipkart and Amazon status.'],
     'product' => ['Product details', 'Review the shared product record and its content.'],
     'variants' => ['Product variants', 'Inspect SKUs, size, colour, pricing and Shopify variant identifiers.'],
     'attributes' => ['Attributes', 'Values currently used by product variants.'],
     'assets' => ['Digital assets', 'Storage for product photography, videos and documents.'],
-    'channels' => ['Channels', 'Existing Shopify connections and product mapping coverage.'],
+    'channels' => ['Channels', 'Shopify, Flipkart and Amazon connections.'],
     'sync' => ['Product sync', 'Inspect the existing Shopify product-publishing queue without sending requests.'],
     'data-check' => ['Catalogue data check', 'Find missing content, metadata, variant records and channel identifiers.'],
     'logs' => ['Product activity', 'Recent product-related activity from the shared audit log.'],
     'settings' => ['PIM settings', 'Workspace scope, storage and platform configuration.'],
 ];
 [$heading, $subtitle] = $headings[$section];
+if ($section === 'marketplace') {
+    $heading = Marketplace::CHANNELS[$channel];
+}
+$thumb = static fn (?string $url): string => $url
+    ? '<img class="pim-thumb" src="' . e($url) . '" alt="" loading="lazy" width="42" height="42">'
+    : '<span class="pim-thumb pim-thumb-empty">' . icon('package', 18) . '</span>';
+$stateText = ['listed' => 'all variants listed', 'partial' => 'some variants listed', 'inactive' => 'listed but inactive', 'none' => 'not listed', 'error' => 'problem', 'unchecked' => 'not checked yet'];
+$chips = static function (array $listings, string $channel) use ($stateText): string {
+    $html = '<span class="pim-chips">';
+    foreach (Marketplace::COMPANIES as $key => $name) {
+        $item  = $listings[$channel][$key] ?? ['state' => 'unchecked', 'listed' => 0, 'variants' => 0];
+        $short = $key === 'shiv-printing' ? 'SP' : ($key === 'aakirti' ? 'AK' : 'AG');
+        $title = $name . ': ' . $stateText[$item['state']] . ($item['state'] === 'partial' ? ' (' . $item['listed'] . ' of ' . $item['variants'] . ')' : '');
+        $html .= '<a class="pim-chip ' . $item['state'] . '" href="/pim/' . $channel . '?company=' . $key . '" title="' . e($title) . '" aria-label="' . e($title) . '">' . $short . '</a>';
+    }
+    return $html . '</span>';
+};
+$shopifyPill = static fn ($on): string => '<span class="pim-pill ' . ($on ? 'good' : '') . '">' . ($on ? 'Listed' : 'Not linked') . '</span>';
 $quality = [
     'missing_description' => ['Missing descriptions', 'missing-description', 'Product description is blank.'],
     'missing_seo' => ['Missing SEO metadata', 'missing-seo', 'SEO title or description is blank.'],
@@ -27,8 +46,17 @@ $missing = static fn ($value): bool => trim((string) $value) === '';
             <h1 class="h3"><?= e($heading) ?></h1>
             <p class="sub mb-0"><?= e($subtitle) ?></p>
         </div>
-        <?php if ($section === 'catalogue'): ?>
-            <a class="btn btn-outline-primary" href="/pim/export"><?= icon('file', 16) ?> Export catalogue CSV</a>
+        <?php if ($section === 'catalogue' || $section === 'dashboard'): ?>
+            <div class="d-flex flex-wrap gap-2">
+                <?php if ($section === 'catalogue'): ?>
+                    <a class="btn btn-outline-primary" href="/pim/export"><?= icon('file', 16) ?> Export CSV</a>
+                <?php endif; ?>
+                <form method="post" action="/pim/shopify-sync" class="m-0" data-confirm="Copy products from Shopify? New products and pictures are added; text and prices already here are not overwritten.">
+                    <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                    <input type="hidden" name="back" value="<?= $section === 'catalogue' ? '/pim/catalogue' : '/pim' ?>">
+                    <button class="btn btn-primary"><?= icon('refresh', 16) ?> Sync from Shopify</button>
+                </form>
+            </div>
         <?php endif; ?>
     </div>
 
@@ -40,7 +68,7 @@ $missing = static fn ($value): bool => trim((string) $value) === '';
                 ['Variants', $counts['variants'], '/pim/variants', 'bag'],
                 ['Content complete', $counts['complete'], '/pim/catalogue?filter=complete', 'check'],
             ] as [$label, $number, $href, $symbol]): ?>
-                <a class="card pim-metric" href="<?= e($href) ?>">
+                <a class="card pim-metric tint-<?= e($symbol) ?>" href="<?= e($href) ?>">
                     <span class="pim-metric-icon"><?= icon($symbol, 20) ?></span>
                     <span class="small text-secondary"><?= e($label) ?></span>
                     <strong><?= number_format($number) ?></strong>
@@ -80,12 +108,12 @@ $missing = static fn ($value): bool => trim((string) $value) === '';
             <div class="pim-card-heading"><h2 class="h5 mb-0">Recently added products</h2><a href="/pim/catalogue">View catalogue</a></div>
             <div class="table-responsive">
                 <table class="table align-middle mb-0">
-                    <thead><tr><th scope="col">Product</th><th scope="col">Variants</th><th scope="col">Content</th></tr></thead>
+                    <thead><tr><th scope="col">Product</th><th scope="col">Variants</th><th scope="col">Content</th><th scope="col">Shopify</th><th scope="col">Flipkart</th><th scope="col">Amazon</th></tr></thead>
                     <tbody>
                     <?php foreach ($recent as $row): ?>
-                        <tr><td><a href="/pim/product?id=<?= (int) $row['id'] ?>"><?= e($row['name']) ?></a></td><td><?= (int) $row['variants'] ?></td><td><span class="pim-pill <?= $row['complete'] ? 'good' : 'warn' ?>"><?= $row['complete'] ? 'Complete' : 'Needs attention' ?></span></td></tr>
+                        <tr><td><div class="pim-product"><?= $thumb($row['image_url']) ?><a href="/pim/product?id=<?= (int) $row['id'] ?>"><?= e($row['name']) ?></a></div></td><td><?= (int) $row['variants'] ?></td><td><span class="pim-pill <?= $row['complete'] ? 'good' : 'warn' ?>"><?= $row['complete'] ? 'Complete' : 'Needs attention' ?></span></td><td><?= $shopifyPill($row['on_shopify']) ?></td><td><?= $chips($row['listings'], 'flipkart') ?></td><td><?= $chips($row['listings'], 'amazon') ?></td></tr>
                     <?php endforeach; ?>
-                    <?php if (!$recent): ?><tr><td colspan="3" class="pim-empty">No products yet.</td></tr><?php endif; ?>
+                    <?php if (!$recent): ?><tr><td colspan="6" class="pim-empty">No products yet. Press "Sync from Shopify" above.</td></tr><?php endif; ?>
                     </tbody>
                 </table>
             </div>
@@ -114,24 +142,26 @@ $missing = static fn ($value): bool => trim((string) $value) === '';
             <div class="table-responsive">
                 <table class="table align-middle mb-0">
                     <?php if ($section === 'catalogue'): ?>
-                        <thead><tr><th scope="col">Product</th><th scope="col">Variants</th><th scope="col">Visibility</th><th scope="col">Content</th><th scope="col">Shopify mapping</th></tr></thead>
+                        <thead><tr><th scope="col">Product</th><th scope="col">Variants</th><th scope="col">Visibility</th><th scope="col">Content</th><th scope="col">Shopify</th><th scope="col">Flipkart</th><th scope="col">Amazon</th></tr></thead>
                         <tbody>
                         <?php foreach ($rows as $row): ?>
                             <tr>
-                                <td><a class="fw-semibold" href="/pim/product?id=<?= (int) $row['id'] ?>"><?= e($row['name']) ?></a><div class="small text-secondary"><?= e($row['handle'] ?: '#' . $row['id']) ?></div></td>
+                                <td><div class="pim-product"><?= $thumb($row['image_url']) ?><div><a class="fw-semibold" href="/pim/product?id=<?= (int) $row['id'] ?>"><?= e($row['name']) ?></a><div class="small text-secondary"><?= e($row['handle'] ?: '#' . $row['id']) ?></div></div></div></td>
                                 <td><a href="/pim/variants?product_id=<?= (int) $row['id'] ?>"><?= (int) $row['variants'] ?></a></td>
                                 <td><?= $row['is_active'] ? 'Active' : 'Inactive' ?></td>
                                 <td><span class="pim-pill <?= $row['complete'] ? 'good' : 'warn' ?>"><?= $row['complete'] ? 'Complete' : 'Incomplete' ?></span></td>
-                                <td><?= !empty($row['shopify_product_id']) ? 'ID recorded' : 'Not mapped' ?></td>
+                                <td><?= $shopifyPill($row['on_shopify']) ?></td>
+                                <td><?= $chips($row['listings'], 'flipkart') ?></td>
+                                <td><?= $chips($row['listings'], 'amazon') ?></td>
                             </tr>
                         <?php endforeach; ?>
-                        <?php if (!$rows): ?><tr><td colspan="5" class="pim-empty">No products match your search.</td></tr><?php endif; ?>
+                        <?php if (!$rows): ?><tr><td colspan="8" class="pim-empty">No products match your search.</td></tr><?php endif; ?>
                         </tbody>
                     <?php else: ?>
                         <thead><tr><th scope="col">SKU</th><th scope="col">Product</th><th scope="col">Size</th><th scope="col">Colour</th><th scope="col">Price</th><th scope="col">Shopify</th></tr></thead>
                         <tbody>
                         <?php foreach ($rows as $row): ?>
-                            <tr><td class="fw-semibold"><?= e($row['sku']) ?></td><td><a href="/pim/product?id=<?= (int) $row['product_id'] ?>"><?= e($row['name']) ?></a></td><td><?= e($row['size'] ?: '—') ?></td><td><?= e($row['colour'] ?: '—') ?></td><td>₹<?= number_format((float) $row['price'], 2) ?></td><td><?= e((string) ($row['shopify_variant_id'] ?: 'Not mapped')) ?></td></tr>
+                            <tr><td class="fw-semibold"><?= e($row['sku']) ?></td><td><div class="pim-product"><?= $thumb($row['image_url']) ?><a href="/pim/product?id=<?= (int) $row['product_id'] ?>"><?= e($row['name']) ?></a></div></td><td><?= e($row['size'] ?: '—') ?></td><td><?= e($row['colour'] ?: '—') ?></td><td>₹<?= number_format((float) $row['price'], 2) ?></td><td><?= e((string) ($row['shopify_variant_id'] ?: 'Not mapped')) ?></td></tr>
                         <?php endforeach; ?>
                         <?php if (!$rows): ?><tr><td colspan="6" class="pim-empty">No variants match your search.</td></tr><?php endif; ?>
                         </tbody>
@@ -155,7 +185,8 @@ $missing = static fn ($value): bool => trim((string) $value) === '';
     <?php elseif ($section === 'product'): ?>
         <div class="card card-body">
             <div class="d-flex align-items-start justify-content-between flex-wrap gap-3 mb-4">
-                <div><h2 class="h4 mb-1"><?= e($product['name']) ?></h2><span class="text-secondary">Product #<?= (int) $product['id'] ?></span></div>
+                <?php if ($product['image_url']): ?><img class="pim-hero" src="<?= e($product['image_url']) ?>" alt="" width="96" height="96"><?php endif; ?>
+                <div class="flex-grow-1"><h2 class="h4 mb-1"><?= e($product['name']) ?></h2><span class="text-secondary">Product #<?= (int) $product['id'] ?></span></div>
                 <a class="btn btn-outline-primary btn-sm" href="/pim/variants?product_id=<?= (int) $product['id'] ?>">View variants</a>
             </div>
             <dl class="pim-detail">
@@ -164,7 +195,7 @@ $missing = static fn ($value): bool => trim((string) $value) === '';
                 <?php endforeach; ?>
                 <dt>Visibility</dt><dd><?= $product['is_active'] ? 'Active' : 'Inactive' ?></dd>
             </dl>
-            <p class="small text-secondary mb-0">This preview is read-only. Product editing and inventory management remain in OrderPilot.</p>
+            <p class="small text-secondary mb-0">Product editing and stock stay in OrderPilot.</p>
         </div>
 
     <?php elseif ($section === 'attributes'): ?>
@@ -197,21 +228,11 @@ $missing = static fn ($value): bool => trim((string) $value) === '';
 
     <?php elseif ($section === 'channels'): ?>
         <div class="card card-body mb-3">
-            <h2 class="h5 mb-2">Shopify product IDs</h2>
-            <p class="mb-2"><strong><?= number_format($counts['total'] - $counts['unmapped']) ?></strong> of <?= number_format($counts['total']) ?> products have a recorded Shopify product ID.</p>
-            <p class="small text-secondary">A recorded ID is a local mapping, not proof of successful publishing or current API access.</p>
-            <a class="btn btn-outline-primary btn-sm align-self-start" href="/pim/catalogue?filter=unmapped">Review unmapped products</a>
+            <h2 class="h5 mb-2">Shopify (one store for all companies)</h2>
+            <p class="mb-3"><strong><?= number_format($counts['total'] - $counts['unmapped']) ?></strong> of <?= number_format($counts['total']) ?> products are linked to Shopify.</p>
+            <a class="btn btn-outline-primary btn-sm align-self-start" href="/pim/catalogue?filter=unmapped">Review unlinked products</a>
         </div>
-        <div class="card pim-table-card">
-            <div class="pim-card-heading"><h2 class="h5 mb-0">Configured connections</h2></div>
-            <div class="table-responsive"><table class="table align-middle mb-0">
-                <thead><tr><th scope="col">Store</th><th scope="col">Provider</th><th scope="col">Configuration</th></tr></thead><tbody>
-                <?php foreach ($connections as $connection): ?><tr><td><?= e($connection['label']) ?></td><td>Shopify</td><td><span class="pim-pill <?= $connection['is_active'] ? 'good' : '' ?>"><?= $connection['is_active'] ? 'Enabled' : 'Disabled' ?></span></td></tr><?php endforeach; ?>
-                <?php if (!$connections): ?><tr><td colspan="3" class="pim-empty">No Shopify connection configured in OrderPilot.</td></tr><?php endif; ?>
-                </tbody>
-            </table></div>
-        </div>
-        <p class="small text-secondary mt-3">Other marketplace connectors and Pimcore DataHub are not installed in this preview.</p>
+        <?php require __DIR__ . '/connections.php'; ?>
 
     <?php elseif ($section === 'sync'): ?>
         <div class="card pim-table-card">
@@ -240,37 +261,19 @@ $missing = static fn ($value): bool => trim((string) $value) === '';
             </table></div>
         </div>
 
+    <?php elseif ($section === 'marketplace'): ?>
+        <?php require __DIR__ . '/marketplace.php'; ?>
+
     <?php elseif ($section === 'assets'): ?>
         <div class="card card-body pim-storage">
             <span class="pim-metric-icon"><?= icon('file', 24) ?></span>
             <h2 class="h5 mt-3">Cloudflare R2 storage</h2>
-            <span class="pim-pill warn align-self-start">Not connected</span>
-            <p class="mt-3 mb-2">The DAM workspace is ready for the planned private bucket integration. Uploads, previews and asset counts are unavailable until the storage backend is implemented.</p>
-            <a class="btn btn-outline-primary align-self-start mt-3" href="/pim/settings">Storage settings</a>
+            <span class="pim-pill <?= $r2 ? 'good' : 'warn' ?> align-self-start"><?= $r2 ? 'Connected' : 'Not connected' ?></span>
+            <p class="mt-3 mb-2">Uploading files from the PIM is not built yet. Product pictures shown in the PIM come from Shopify.</p>
+            <a class="btn btn-outline-primary align-self-start mt-3" href="/settings">Storage settings</a>
         </div>
 
     <?php elseif ($section === 'settings'): ?>
-        <div class="pim-dashboard-grid">
-            <div class="card card-body">
-                <h2 class="h5 mb-3">Workspace</h2>
-                <dl class="pim-detail">
-                    <dt>Mode</dt><dd>Read-only preview</dd>
-                    <dt>Product source</dt><dd>OrderPilot MariaDB</dd>
-                    <dt>Authentication</dt><dd>Shared admin session</dd>
-                    <dt>Pimcore / DataHub</dt><dd>Not installed</dd>
-                </dl>
-                <p class="small text-secondary mb-0">No changes to stock, orders or publishing settings are made by this workspace.</p>
-            </div>
-            <div class="card card-body">
-                <h2 class="h5 mb-3">Digital asset storage</h2>
-                <dl class="pim-detail">
-                    <dt>Provider</dt><dd>Cloudflare R2 (planned)</dd>
-                    <dt>Proposed bucket</dt><dd><code>orderpilot-pim-assets</code></dd>
-                    <dt>Access</dt><dd>Private, bucket-scoped credentials</dd>
-                    <dt>Storage connection</dt><dd><span class="pim-pill warn">Not connected</span></dd>
-                </dl>
-                <p class="small text-secondary mb-0">Do not enter or commit API credentials. R2 uploads and Pimcore DataHub integration are separate next steps.</p>
-            </div>
-        </div>
+        <?php require __DIR__ . '/connections.php'; ?>
     <?php endif; ?>
 </section>

@@ -252,6 +252,7 @@ query ($after: String) {
     edges { node {
       id legacyResourceId title handle description status
       seo { title description }
+      featuredImage { url(transform: {maxWidth: 240}) }
       variants(first: 50) {
         pageInfo { hasNextPage endCursor }
         edges { node { legacyResourceId sku title price inventoryQuantity inventoryItem { legacyResourceId } selectedOptions { name value } } }
@@ -346,11 +347,18 @@ GQL;
             'description'      => (string) ($node['description'] ?? ''),
             'meta_title'       => mb_substr(trim((string) ($node['seo']['title'] ?? '')), 0, 255),
             'meta_description' => mb_substr(trim((string) ($node['seo']['description'] ?? '')), 0, 500),
+            'image_url'        => self::imageUrl((string) ($node['featuredImage']['url'] ?? '')),
             'active'           => ($node['status'] ?? 'ACTIVE') === 'ACTIVE',
             'archived'         => ($node['status'] ?? '') === 'ARCHIVED',
             'truncated'        => !empty($node['variants']['pageInfo']['hasNextPage']),
             'variants'         => $variants,
         ];
+    }
+
+    /** Only pictures on Shopify's own file server are kept (the page's security rules allow no other). */
+    private static function imageUrl(string $url): string
+    {
+        return str_starts_with($url, 'https://cdn.shopify.com/') && strlen($url) <= 600 ? $url : '';
     }
 
     public static function normalise(array $node, string $codGateways): array

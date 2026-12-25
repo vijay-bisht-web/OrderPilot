@@ -17,6 +17,7 @@ if (!$isPim) {
 $menu = $isPim ? [
     'PIM overview' => [['/pim', 'Dashboard', 'dashboard', true]],
     'Catalogue'    => [['/pim/catalogue', 'Product catalogue', 'package', false], ['/pim/variants', 'Variants', 'bag', false], ['/pim/attributes', 'Attributes', 'sliders', false], ['/pim/assets', 'Digital assets', 'file', false]],
+    'Marketplaces' => [['/pim/flipkart', 'Flipkart', 'bag', false], ['/pim/amazon', 'Amazon', 'package', false]],
     'Distribution' => [['/pim/channels', 'Channels', 'warehouse', false], ['/pim/sync', 'Product sync', 'refresh', false]],
     'PIM system'   => [['/pim/data-check', 'Data check', 'check', false], ['/pim/logs', 'Activity logs', 'history', false], ['/pim/settings', 'Settings', 'sliders', false]],
 ] : [

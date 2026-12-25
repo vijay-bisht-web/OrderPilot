@@ -70,6 +70,27 @@ class Integrations
             ],
             'required' => ['account_id', 'access_key_id', 'secret_access_key', 'bucket'],
         ],
+        // One connection per company: Aakirti, Aggarwal and Shiv Printing each have their own seller account.
+        'flipkart' => [
+            'title'  => 'Flipkart',
+            'fields' => [
+                'company'    => ['label' => 'Company', 'type' => 'select', 'options' => Marketplace::COMPANIES, 'default' => 'aakirti'],
+                'app_id'     => ['label' => 'Application ID', 'help' => 'Flipkart Seller Dashboard > Manage Profile > Developer Access > Create New Access (self access).'],
+                'app_secret' => ['label' => 'Application secret', 'secret' => true, 'help' => 'Paste it here only, never in a chat.'],
+            ],
+            'required' => ['company', 'app_id', 'app_secret'],
+        ],
+        'amazon' => [
+            'title'  => 'Amazon',
+            'fields' => [
+                'company'       => ['label' => 'Company', 'type' => 'select', 'options' => Marketplace::COMPANIES, 'default' => 'aakirti'],
+                'seller_id'     => ['label' => 'Seller ID (Merchant token)', 'help' => 'Seller Central > Settings > Account info > Merchant token.'],
+                'client_id'     => ['label' => 'LWA client ID', 'help' => 'Seller Central > Apps and Services > Develop apps (your private app).'],
+                'client_secret' => ['label' => 'LWA client secret', 'secret' => true],
+                'refresh_token' => ['label' => 'Refresh token', 'secret' => true, 'help' => 'Shown when you authorise the app for your own seller account.'],
+            ],
+            'required' => ['company', 'seller_id', 'client_id', 'client_secret', 'refresh_token'],
+        ],
         'woocommerce' => [
             'title'  => 'WooCommerce',
             'fields' => [
@@ -203,6 +224,24 @@ class Integrations
 
             if (!preg_match('/^[a-z0-9][a-z0-9.-]{2,62}$/', $config['bucket'])) {
                 return [0, 'Bucket name can only use lowercase letters, digits, dots and dashes.'];
+            }
+        }
+
+        if (isset(Marketplace::CHANNELS[$provider])) {
+            if (!isset(Marketplace::COMPANIES[$config['company']])) {
+                return [0, 'Choose the company.'];
+            }
+
+            Marketplace::ensureSchema(getConnection());
+
+            foreach (self::activeOfProvider($provider) as $other) {
+                if ($active && (int) $other !== (int) $id && (self::config((int) $other)['company'] ?? '') === $config['company']) {
+                    return [0, $definition['title'] . ' is already connected for ' . Marketplace::COMPANIES[$config['company']] . '. Edit that connection instead.'];
+                }
+            }
+
+            if ($label === '' || $label === $definition['title']) {
+                $label = $definition['title'] . ' - ' . Marketplace::COMPANIES[$config['company']];
             }
         }
 

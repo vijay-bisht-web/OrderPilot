@@ -83,18 +83,25 @@ final class PimCatalogue
         $offset = ($page - 1) * $per;
         $complete = self::complete();
         $stmt = $this->db->prepare(
-            "SELECT p.id, p.name, p.handle, p.is_active, p.shopify_product_id,
+            "SELECT p.id, p.name, p.handle, p.image_url, p.is_active, p.shopify_product_id,
+                    (p.shopify_product_id IS NOT NULL OR EXISTS (SELECT 1 FROM product_variants s WHERE s.product_id = p.id AND s.shopify_variant_id IS NOT NULL)) AS on_shopify,
                     (SELECT COUNT(*) FROM product_variants v WHERE v.product_id = p.id) AS variants,
                     ($complete) AS `complete`
              FROM products p WHERE $condition ORDER BY p.id DESC LIMIT $per OFFSET $offset"
         );
         $stmt->execute($args);
-        return ['rows' => $stmt->fetchAll(), 'total' => $total, 'page' => $page, 'pages' => $pages];
+        $rows = $stmt->fetchAll();
+        $listings = Marketplace::forProducts($this->db, array_column($rows, 'id'));
+        foreach ($rows as &$row) {
+            $row['listings'] = $listings[$row['id']] ?? [];
+        }
+        unset($row);
+        return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages];
     }
 
     public function product(int $id): ?array
     {
-        $stmt = $this->db->prepare('SELECT id, name, handle, description, meta_title, meta_description, shopify_product_id, is_active FROM products WHERE id = ?');
+        $stmt = $this->db->prepare('SELECT id, name, handle, image_url, description, meta_title, meta_description, shopify_product_id, is_active FROM products WHERE id = ?');
         $stmt->execute([$id]);
         return $stmt->fetch() ?: null;
     }
@@ -119,7 +126,7 @@ final class PimCatalogue
         $pages = max(1, (int) ceil($total / $per));
         $page = max(1, min($pages, $page));
         $offset = ($page - 1) * $per;
-        $stmt = $this->db->prepare("SELECT v.id, v.product_id, p.name, v.sku, v.size, v.colour, v.price, v.shopify_variant_id $from ORDER BY v.id DESC LIMIT $per OFFSET $offset");
+        $stmt = $this->db->prepare("SELECT v.id, v.product_id, p.name, v.sku, v.size, v.colour, v.price, v.shopify_variant_id, p.image_url $from ORDER BY v.id DESC LIMIT $per OFFSET $offset");
         $stmt->execute($args);
         return ['rows' => $stmt->fetchAll(), 'total' => $total, 'page' => $page, 'pages' => $pages];
     }
@@ -138,7 +145,7 @@ final class PimCatalogue
 
     public function channels(): array
     {
-        return $this->db->query("SELECT id, label, is_active FROM integrations WHERE provider = 'shopify' ORDER BY id")->fetchAll();
+        return $this->db->query("SELECT id, provider, label, is_active, last_synced_at, last_status FROM integrations WHERE provider IN ('shopify','flipkart','amazon','r2') ORDER BY provider, id")->fetchAll();
     }
 
     public function sync(): array
@@ -164,9 +171,12 @@ final class PimCatalogue
     public function exportRows(): iterable
     {
         $stmt = $this->db->query(
-            'SELECT p.id, p.name, p.handle, p.description, p.meta_title, p.meta_description,
-                    p.is_active, p.shopify_product_id, v.sku, v.size, v.colour, v.price
-             FROM products p LEFT JOIN product_variants v ON v.product_id = p.id ORDER BY p.id, v.id'
+            "SELECT p.id, p.name, p.handle, p.description, p.meta_title, p.meta_description,
+                    p.is_active, p.shopify_product_id, v.sku, v.size, v.colour, v.price,
+                    IF(v.shopify_variant_id IS NULL, 'No', 'Yes'),
+                    (SELECT GROUP_CONCAT(l.company ORDER BY l.company SEPARATOR ' | ') FROM channel_listings l WHERE l.variant_id = v.id AND l.channel = 'flipkart' AND l.status = 'listed'),
+                    (SELECT GROUP_CONCAT(l.company ORDER BY l.company SEPARATOR ' | ') FROM channel_listings l WHERE l.variant_id = v.id AND l.channel = 'amazon' AND l.status = 'listed')
+             FROM products p LEFT JOIN product_variants v ON v.product_id = p.id ORDER BY p.id, v.id"
         );
         while ($row = $stmt->fetch(PDO::FETCH_NUM)) {
             yield $row;

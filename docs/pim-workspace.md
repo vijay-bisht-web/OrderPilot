@@ -1,5 +1,14 @@
 # OrderPilot PIM — workspace preview
 
+## Shopify, Flipkart and Amazon (update)
+
+- **Sync from Shopify** (PIM dashboard and catalogue) copies products and pictures from the one Shopify store. Text and prices already in OrderPilot are not overwritten.
+- **Connections** are added under OrderPilot > Settings: one Flipkart and one Amazon connection for each company (Aakirti, Aggarwal, Shiv Printing).
+- **Check listings** on the Flipkart / Amazon pages reads listing status by SKU, up to 100 SKUs per press, oldest checks first. Nothing is changed on the marketplace.
+- Database changes are applied automatically (same as `database/migrations/012_marketplaces.sql`).
+
+The notes below describe the first preview; where they differ, this section is current.
+
 Select **PIM** beside the theme toggle at the top of any authenticated application page. The new routes start at /pim. Select **OrderPilot** to return to the existing dashboard. Both workspaces use the same session and existing theme preference.
 
 This is a read-only native PHP PIM workspace, not an installation of Pimcore or DataHub.

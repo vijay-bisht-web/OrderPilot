@@ -7,7 +7,7 @@
     </div>
 <?php endif; ?>
 
-<div class="d-flex gap-2 mb-3">
+<div class="d-flex flex-wrap gap-2 mb-3">
     <?php foreach ($providers as $key => $provider): ?>
         <a class="btn btn-outline-primary btn-sm" href="/settings/edit?provider=<?= e($key) ?>">+ Add <?= e($provider['title']) ?></a>
     <?php endforeach; ?>

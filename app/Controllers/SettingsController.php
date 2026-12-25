@@ -95,6 +95,11 @@ class SettingsController
             redirect('/settings');
         }
 
+        // "Connect" buttons in the PIM open this form with the company already chosen
+        if (!$id && is_string($_GET['company'] ?? null) && isset(Marketplace::COMPANIES[$_GET['company']])) {
+            $values['company'] = $_GET['company'];
+        }
+
         $definition = Integrations::PROVIDERS[$provider];
         $this->render('settings_form', compact('id', 'provider', 'row', 'values', 'definition'));
     }
@@ -140,6 +145,8 @@ class SettingsController
                 'delhivery_one' => (new DelhiveryOneClient($id))->testConnection(),
                 'shopify'     => (new ShopifyClient($id))->testConnection(),
                 'woocommerce' => (new WooCommerceClient($id))->testConnection(),
+                'flipkart'    => (new FlipkartClient($id))->testConnection(),
+                'amazon'      => (new AmazonClient($id))->testConnection(),
                 'r2'          => (new R2Storage(Integrations::config($id)))->testConnection(),
             };
         } catch (Throwable $exception) {

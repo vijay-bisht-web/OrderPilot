@@ -19,6 +19,7 @@ class ProductImporter
     {
         $r     = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped' => 0, 'placeholder' => 0, 'shared' => 0, 'products' => 0, 'truncated' => 0, 'message' => ''];
         $batch = InventoryService::newBatch();
+        Marketplace::ensureSchema($db);   // product pictures need the image column
 
         $findVariant = $db->prepare('SELECT id, sku, product_id, stock, shopify_variant_id FROM product_variants WHERE sku = ?');
         $findById    = $db->prepare('SELECT id, sku, product_id, stock, shopify_variant_id FROM product_variants WHERE shopify_variant_id = ? LIMIT 1');
@@ -138,6 +139,11 @@ class ProductImporter
                             shopify_product_id = COALESCE(shopify_product_id, ?)
                          WHERE id = ?"
                     )->execute([$p['handle'] ?: null, $p['meta_title'] ?: null, $p['meta_description'] ?: null, ($p['shopify_product_id'] ?? 0) ?: null, $productId]);
+                }
+
+                // the picture always follows Shopify: it cannot be edited here
+                if ($productId && !empty($p['image_url'])) {
+                    $db->prepare('UPDATE products SET image_url = ? WHERE id = ?')->execute([$p['image_url'], $productId]);
                 }
 
                 $db->commit();

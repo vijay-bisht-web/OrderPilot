@@ -1382,6 +1382,37 @@ try {
     check('pim: activity returns rows', is_array($pim->activity()));
     $export = iterator_to_array($pim->exportRows(), false);
     check('pim: export includes the shared SKU', count(array_filter($export, fn ($row) => $row[8] === 'PIM-TEST-SKU')) === 1);
+
+    // Flipkart and Amazon: per-company connections, read-only listing checks
+    [$fkId, $fkError] = Integrations::save(null, 'flipkart', '', ['company' => 'aggarwal', 'app_id' => 'app', 'app_secret' => 'fk-secret-value'], true);
+    check('marketplace: flipkart connection saves with company label', $fkError === '' && Integrations::row($fkId)['label'] === 'Flipkart - Aggarwal');
+    check('marketplace: one active connection per company', Integrations::save(null, 'flipkart', '', ['company' => 'aggarwal', 'app_id' => 'b', 'app_secret' => 'c'], true)[1] !== '');
+    check('marketplace: connection is found only for its own company', Marketplace::connection('flipkart', 'aggarwal') !== null && Marketplace::connection('flipkart', 'aakirti') === null);
+    HttpClient::$fake = function (array $request): array {
+        if (str_contains($request['url'], 'oauth')) {
+            return ['status' => 200, 'body' => json_encode(['access_token' => 'fk-token-123'])];
+        }
+        return ['status' => 200, 'body' => json_encode(['available' => ['PIM-TEST-SKU' => ['listing_status' => 'ACTIVE', 'product_id' => 'FSN1', 'price' => ['selling_price' => 279]]], 'unavailable' => []])];
+    };
+    Marketplace::check($db, 'flipkart', 'aggarwal', 500);
+    $mine = Marketplace::variants($db, 'flipkart', 'aggarwal', 'PIM-TEST-SKU', 'listed', 1);
+    check('marketplace: listed SKU is saved with id and price', $mine['total'] === 1 && $mine['rows'][0]['external_id'] === 'FSN1' && (float) $mine['rows'][0]['channel_price'] === 279.0);
+    check('marketplace: another company is untouched', Marketplace::variants($db, 'flipkart', 'aakirti', 'PIM-TEST-SKU', 'unchecked', 1)['total'] === 1);
+    $states = Marketplace::forProducts($db, [$pimComplete])[$pimComplete];
+    check('marketplace: product chip states', $states['flipkart']['aggarwal']['state'] === 'listed' && $states['amazon']['aggarwal']['state'] === 'unchecked');
+
+    [$amId, $amError] = Integrations::save(null, 'amazon', '', ['company' => 'shiv-printing', 'seller_id' => 'S1', 'client_id' => 'c', 'client_secret' => 'am-secret-value', 'refresh_token' => 'am-refresh-value'], true);
+    HttpClient::$fake = fn (array $request): array => str_contains($request['url'], 'auth/o2')
+        ? ['status' => 200, 'body' => json_encode(['access_token' => 'am-token-123'])]
+        : (str_contains($request['url'], 'PIM-TEST-SKU')
+            ? ['status' => 200, 'body' => json_encode(['summaries' => [['asin' => 'B0TEST', 'status' => ['DISCOVERABLE']]]])]
+            : ['status' => 404, 'body' => '{}']);
+    Marketplace::check($db, 'amazon', 'shiv-printing', 500);
+    check('marketplace: amazon not-buyable listing is inactive', $amError === '' && Marketplace::variants($db, 'amazon', 'shiv-printing', 'PIM-TEST-SKU', 'inactive', 1)['total'] === 1);
+    check('marketplace: secrets are not written to the API log', (int) scalar("SELECT COUNT(*) FROM api_logs WHERE CONCAT(url, COALESCE(request_excerpt,''), response_excerpt) REGEXP 'fk-secret-value|am-secret-value|am-refresh-value|fk-token-123|am-token-123'") === 0);
+    HttpClient::$fake = null;
+    check('marketplace: shopify picture only from the Shopify file server',
+        ShopifyClient::normaliseProduct(['title' => 'x', 'featuredImage' => ['url' => 'https://evil.example/x.png']])['image_url'] === '');
     check('pim: reading the catalogue does not modify stock', (int) scalar("SELECT stock FROM product_variants WHERE sku = 'PIM-TEST-SKU'") === 9);
 } finally {
     $db->rollBack();
