@@ -33,23 +33,20 @@
 
     var FRAG = [
         'precision mediump float;',
-        'uniform float uLine;',
         'varying float vH;',
         'void main() {',
-        '    if (uLine > 0.5) { float s = vH * 0.34; gl_FragColor = vec4(vec3(s), s); return; }',
-        '    if (vH <= 0.0) { float r = length(gl_PointCoord - 0.5) * 2.0; float a = 0.17 * (1.0 - smoothstep(0.6, 1.0, r)); gl_FragColor = vec4(vec3(a), a); return; }',
         '    vec2 q = (gl_PointCoord - 0.5) * 2.0; float d = length(q);',
-        '    float core = 0.20 + vH * 0.14;',                   // the solid bead inside the point
-        '    float bead = 1.0 - smoothstep(core - 0.08, core + 0.08, d);',
+        '    float core = mix(0.82, 0.34, clamp(vH * 3.0, 0.0, 1.0));',   // the solid bead inside the point
+        '    float bead = 1.0 - smoothstep(core - 0.14, core + 0.14, d);',
         '    float light = 0.78 + 0.22 * max(0.0, 1.0 - length(q / core - vec2(-0.35, -0.45)));',   // lit from the top left
         '    float halo = exp(-d * d * 5.0) * vH * vH * 0.42 * (1.0 - smoothstep(0.75, 1.0, d));',
-        '    float a = clamp(bead * (0.22 + 0.78 * vH) + halo, 0.0, 1.0);',
-        '    gl_FragColor = vec4(vec3(a * mix(light, 1.0, halo)), a);',
+        '    float a = clamp(bead * (0.17 + 0.83 * vH) + halo, 0.0, 1.0);',
+        '    gl_FragColor = vec4(vec3(a * mix(1.0, mix(light, 1.0, halo), min(1.0, vH * 3.0))), a);',
         '}'
     ].join('\n');
 
-    var U, loc, baseBuffer, dotBuffer, lineBuffer;
-    var W = 0, H = 0, cols = 0, rows = 0, count = 0, base, height, dots, lines;
+    var U, loc, buffer;
+    var W = 0, H = 0, cols = 0, rows = 0, count = 0, dots;
     var pointer = null, smooth = null, frameId = 0, previous = 0, live = new Set();
 
     function shader(type, source) {
@@ -67,12 +64,11 @@
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { return false; }
         gl.useProgram(program);
         U = {};
-        ['uRes', 'uDpr', 'uLift', 'uLine'].forEach(function (n) { U[n] = gl.getUniformLocation(program, n); });
+        ['uRes', 'uDpr', 'uLift'].forEach(function (n) { U[n] = gl.getUniformLocation(program, n); });
         loc = gl.getAttribLocation(program, 'a');
         gl.enableVertexAttribArray(loc);
-        baseBuffer = gl.createBuffer();
-        dotBuffer = gl.createBuffer();
-        lineBuffer = gl.createBuffer();
+        buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         gl.clearColor(0, 0, 0, 1);
@@ -93,35 +89,21 @@
         cols = Math.floor(W / SPACING) + 1;
         rows = Math.floor(H / SPACING) + 1;
         count = cols * rows;
-        base = new Float32Array(count * 3);
-        height = new Float32Array(count);
-        dots = new Float32Array(count * 3);
-        lines = new Float32Array(count * 6);
+        dots = new Float32Array(count * 3);                     // x, y, height of every dot
         live.clear();
         var left = (W - (cols - 1) * SPACING) / 2, top = (H - (rows - 1) * SPACING) / 2;
         for (var i = 0; i < count; i++) {
-            base[i * 3] = left + (i % cols) * SPACING;
-            base[i * 3 + 1] = top + Math.floor(i / cols) * SPACING;
+            dots[i * 3] = left + (i % cols) * SPACING;
+            dots[i * 3 + 1] = top + Math.floor(i / cols) * SPACING;
         }
-        gl.bindBuffer(gl.ARRAY_BUFFER, baseBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, base, gl.STATIC_DRAW);
         wake();
     }
 
     function target(i) {
         if (!smooth || !pointer) { return 0; }
-        var dx = base[i * 3] - smooth.x, dy = base[i * 3 + 1] - smooth.y;
+        var dx = dots[i * 3] - smooth.x, dy = dots[i * 3 + 1] - smooth.y;
         var t = 1 - (dx * dx + dy * dy) / (RADIUS * RADIUS);
         return t > 0 ? t * t : 0;                               // a soft dome, highest under the pointer
-    }
-
-    function draw(buffer, data, mode, size, line) {
-        if (!size) { return; }
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-        if (data) { gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); }
-        gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
-        gl.uniform1f(U.uLine, line);
-        gl.drawArrays(mode, 0, size);
     }
 
     function frame(now) {
@@ -142,24 +124,19 @@
         }
 
         var moving = !!pointer && (Math.abs(pointer.x - smooth.x) + Math.abs(pointer.y - smooth.y) > 0.3);
-        var order = Array.from(live).sort(function (a, b) { return a - b; });     // top rows first, so lower dots sit in front
-        var n = 0;
-        order.forEach(function (i) {
-            var goal = target(i), h = height[i];
+        live.forEach(function (i) {
+            var goal = target(i), h = dots[i * 3 + 2];
             h += (goal - h) * (1 - Math.exp(-dt / (goal > h ? RISE : FALL)));
             if (Math.abs(goal - h) > 0.002) { moving = true; }
-            if (goal === 0 && h < 0.004) { height[i] = 0; live.delete(i); return; }
-            height[i] = h;
-            var x = base[i * 3], y = base[i * 3 + 1];
-            dots[n * 3] = x; dots[n * 3 + 1] = y; dots[n * 3 + 2] = h;
-            lines.set([x, y, 0, x, y, h], n * 6);
-            n++;
+            if (goal === 0 && h < 0.004) { h = 0; live.delete(i); }
+            dots[i * 3 + 2] = h;
         });
 
+        // one dot per grid point: a raised dot moves up, leaving nothing behind
         gl.clear(gl.COLOR_BUFFER_BIT);
-        draw(baseBuffer, null, gl.POINTS, count, 0);
-        draw(lineBuffer, lines.subarray(0, n * 6), gl.LINES, n * 2, 1);          // faint stems give the depth
-        draw(dotBuffer, dots.subarray(0, n * 3), gl.POINTS, n, 0);
+        gl.bufferData(gl.ARRAY_BUFFER, dots, gl.DYNAMIC_DRAW);
+        gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.POINTS, 0, count);
 
         if (moving) {
             frameId = requestAnimationFrame(frame);
