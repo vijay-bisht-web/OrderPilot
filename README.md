@@ -209,7 +209,7 @@ OrderPilot uses **Teal Ocean** (`#062C30`, `#0B6B6E`, `#0FA3A8`, `#2ED4C7`, `#82
 ## Sign-in page
 
 - `public/assets/js/auth.js` sends the login (and two-step code) form with `fetch`, so a wrong password shows a sliding popup instead of reloading the page, and what was typed stays in the boxes. The server answers JSON only when the request carries `X-Requested-With: fetch` and `Accept: application/json` (see `wantsJson()` in `app/Core/helpers.php` and `AuthController`). Without JavaScript the form still posts normally and shows the error as text.
-- `public/assets/js/nightsky.js` draws the sign-in background with WebGL2 (no images): a Royal Sapphire (`#091747`) night sky with twinkling stars, a few sparkling ones and shooting stars. It also acts like still water: moving the mouse or a finger makes ripples that bend the stars and catch the light, only where it moves, and they settle again within a second or two. It pauses in a hidden tab, shows one still sky when the device asks for reduced motion, and leaves the plain dark blue page if the browser has no WebGL2. The star density, ripple strength and the shooting-star timing are the numbers near the top of the shader and in `spawnShot()`.
+- `public/assets/js/pixelglow.js` draws the sign-in background: plain black with a faint grid. The square under the mouse or finger glows, each new square in the next colour of the saved palettes, and fades out behind it. `SIZE` (square size), `FADE` (trail length) and `COLOURS` are at the top of the file.
 - `public/assets/css/auth.css` holds the floating glass card, the popup and the phone layout.
 
 ## Orders shipped by Delhivery's own Shopify app

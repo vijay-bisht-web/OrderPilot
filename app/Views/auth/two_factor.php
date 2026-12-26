@@ -12,7 +12,7 @@
     <?php require __DIR__ . '/../partials/theme_boot.php'; ?>
 </head>
 <body class="auth-page">
-    <canvas id="nightsky" class="nightsky" aria-hidden="true"></canvas>
+    <canvas id="pixelglow" class="pixelglow" aria-hidden="true"></canvas>
     <div class="auth">
         <div class="auth-float">
         <div class="auth-card rise">
@@ -38,7 +38,7 @@
     </div>
     <script src="<?= asset('js/ui.js') ?>"></script>
     <script src="<?= asset('js/motion.js') ?>"></script>
-    <script src="<?= asset('js/nightsky.js') ?>" defer></script>
+    <script src="<?= asset('js/pixelglow.js') ?>" defer></script>
     <script src="<?= asset('js/auth.js') ?>" defer></script>
 </body>
 </html>
