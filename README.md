@@ -209,7 +209,8 @@ OrderPilot uses **Teal Ocean** (`#062C30`, `#0B6B6E`, `#0FA3A8`, `#2ED4C7`, `#82
 ## Sign-in page
 
 - `public/assets/js/auth.js` sends the login (and two-step code) form with `fetch`, so a wrong password shows a sliding popup instead of reloading the page, and what was typed stays in the boxes. The server answers JSON only when the request carries `X-Requested-With: fetch` and `Accept: application/json` (see `wantsJson()` in `app/Core/helpers.php` and `AuthController`). Without JavaScript the form still posts normally and shows the error as text.
-- `public/assets/js/pixelglow.js` draws the sign-in background: plain black with a faint grid. The square under the mouse or finger glows, each new square in the next colour of the saved palettes, and fades out behind it. `SIZE` (square size), `FADE` (trail length) and `COLOURS` are at the top of the file.
+- `public/assets/js/dotfield.js` draws the login background (WebGL): a grid of tiny dots that rise in a dome and glow white around the mouse or finger, then settle. It draws only while something moves and stays still when the device asks for reduced motion. `SPACING`, `RADIUS`, `LIFT`, `RISE` and `FALL` are at the top of the file.
+- `public/assets/js/pixelglow.js` draws the two-step verification background: plain black with a faint grid. The square under the mouse or finger glows, each new square in the next colour of the saved palettes, and fades out behind it. `SIZE` (square size), `FADE` (trail length) and `COLOURS` are at the top of the file.
 - `public/assets/css/auth.css` holds the floating glass card, the popup and the phone layout.
 
 ## Orders shipped by Delhivery's own Shopify app
