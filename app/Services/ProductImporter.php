@@ -141,9 +141,9 @@ class ProductImporter
                     )->execute([$p['handle'] ?: null, $p['meta_title'] ?: null, $p['meta_description'] ?: null, ($p['shopify_product_id'] ?? 0) ?: null, $productId]);
                 }
 
-                // the picture always follows Shopify: it cannot be edited here
+                // follow Shopify's picture, unless the main picture was uploaded in the PIM
                 if ($productId && !empty($p['image_url'])) {
-                    $db->prepare('UPDATE products SET image_url = ? WHERE id = ?')->execute([$p['image_url'], $productId]);
+                    $db->prepare("UPDATE products SET image_url = ? WHERE id = ? AND (image_url IS NULL OR image_url NOT LIKE '/pim/image%')")->execute([$p['image_url'], $productId]);
                 }
 
                 $db->commit();

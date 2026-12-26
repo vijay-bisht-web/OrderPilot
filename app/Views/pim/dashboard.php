@@ -22,6 +22,8 @@ $share    = static fn (int $part, int $whole): int => $whole > 0 ? (int) min(100
             <input type="hidden" name="back" value="/pim">
             <button class="pimx-action primary"><?= icon('refresh', 16) ?> Sync from Shopify</button>
         </form>
+        <a class="pimx-action" href="/pim/product/new"><?= icon('plus', 16) ?> Add product</a>
+        <a class="pimx-action" href="/pim/make-catalogue"><?= icon('file', 16) ?> Make catalogue</a>
         <a class="pimx-action" href="/pim/flipkart"><?= icon('bag', 16) ?> Flipkart</a>
         <a class="pimx-action" href="/pim/amazon"><?= icon('package', 16) ?> Amazon</a>
         <a class="pimx-action" href="/pim/export"><?= icon('file', 16) ?> Export CSV</a>
@@ -30,10 +32,10 @@ $share    = static fn (int $part, int $whole): int => $whole > 0 ? (int) min(100
 
 <div class="pimx-stats">
     <?php foreach ([
-        ['violet', 'Products', $counts['total'], '/pim/catalogue', 'package'],
-        ['green', 'Active products', $counts['active'], '/pim/catalogue?filter=active', 'check'],
-        ['orange', 'Variants', $counts['variants'], '/pim/variants', 'bag'],
-        ['pink', 'Content complete', $counts['complete'], '/pim/catalogue?filter=complete', 'sparkles'],
+        ['sapphire', 'Products', $counts['total'], '/pim/catalogue', 'package'],
+        ['emerald', 'Active products', $counts['active'], '/pim/catalogue?filter=active', 'check'],
+        ['copper', 'Variants', $counts['variants'], '/pim/variants', 'bag'],
+        ['cherry', 'Content complete', $counts['complete'], '/pim/catalogue?filter=complete', 'sparkles'],
     ] as [$tone, $label, $number, $href, $symbol]): ?>
         <a class="pimx-stat <?= $tone ?>" href="<?= e($href) ?>">
             <span class="pimx-stat-icon"><?= icon($symbol, 22) ?></span>
@@ -86,7 +88,7 @@ $share    = static fn (int $part, int $whole): int => $whole > 0 ? (int) min(100
             <div class="pim-empty">Your score appears after the first products arrive.</div>
         <?php endif; ?>
     </div>
-    <?php $tones = ['missing_description' => 'orange', 'missing_seo' => 'violet', 'missing_variants' => 'pink', 'unmapped' => 'green']; ?>
+    <?php $tones = ['missing_description' => 'coral', 'missing_seo' => 'arctic', 'missing_variants' => 'rose', 'unmapped' => 'gold']; ?>
     <?php foreach ($quality as $key => [$label, $filterKey, $why]): ?>
         <a class="card pimx-fix <?= $tones[$key] ?>" href="/pim/catalogue?filter=<?= e($filterKey) ?>">
             <strong><?= number_format($counts[$key]) ?></strong>

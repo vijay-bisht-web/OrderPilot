@@ -23,10 +23,12 @@ final class Marketplace
         $ready = $db->query("SELECT
               (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'channel_listings')
             + (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'products' AND column_name = 'image_url')
-            + (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'integrations' AND column_name = 'provider' AND column_type LIKE '%amazon%')")->fetchColumn();
+            + (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'integrations' AND column_name = 'provider' AND column_type LIKE '%amazon%')
+            + (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'product_images')")->fetchColumn();
 
-        if ((int) $ready < 3) {
-            $sql = (string) file_get_contents(ROOT_PATH . '/database/migrations/012_marketplaces.sql');
+        if ((int) $ready < 4) {
+            $sql = (string) file_get_contents(ROOT_PATH . '/database/migrations/012_marketplaces.sql')
+                 . (string) file_get_contents(ROOT_PATH . '/database/migrations/013_product_images.sql');
             $sql = preg_replace('/^--.*$/m', '', $sql);
 
             foreach (array_filter(array_map('trim', explode(';', $sql))) as $statement) {

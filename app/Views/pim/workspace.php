@@ -3,7 +3,9 @@ $headings = [
     'dashboard' => ['Product overview', 'Catalogue quality, and where each product is listed.'],
     'marketplace' => ['', 'Listing status for each company, matched by SKU. Checking only reads from the marketplace.'],
     'catalogue' => ['Product catalogue', 'Every product, with its Shopify, Flipkart and Amazon status.'],
-    'product' => ['Product details', 'Review the shared product record and its content.'],
+    'product' => ['Product details', 'Edit details, pictures and variants.'],
+    'new-product' => ['Add a product', 'Details, pictures and variants on one page.'],
+    'maker' => ['Make a catalogue', 'Pick products, choose a colour theme, then print or save as PDF.'],
     'variants' => ['Product variants', 'Inspect SKUs, size, colour, pricing and Shopify variant identifiers.'],
     'attributes' => ['Attributes', 'Values currently used by product variants.'],
     'assets' => ['Digital assets', 'Storage for product photography, videos and documents.'],
@@ -49,6 +51,7 @@ $missing = static fn ($value): bool => trim((string) $value) === '';
         </div>
         <?php if ($section === 'catalogue'): ?>
             <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-primary" href="/pim/product/new"><?= icon('plus', 16) ?> Add product</a>
                 <?php if ($section === 'catalogue'): ?>
                     <a class="btn btn-outline-primary" href="/pim/export"><?= icon('file', 16) ?> Export CSV</a>
                 <?php endif; ?>
@@ -129,20 +132,13 @@ $missing = static fn ($value): bool => trim((string) $value) === '';
         </div>
 
     <?php elseif ($section === 'product'): ?>
-        <div class="card card-body">
-            <div class="d-flex align-items-start justify-content-between flex-wrap gap-3 mb-4">
-                <?php if ($product['image_url']): ?><img class="pim-hero" src="<?= e($product['image_url']) ?>" alt="" width="96" height="96"><?php endif; ?>
-                <div class="flex-grow-1"><h2 class="h4 mb-1"><?= e($product['name']) ?></h2><span class="text-secondary">Product #<?= (int) $product['id'] ?></span></div>
-                <a class="btn btn-outline-primary btn-sm" href="/pim/variants?product_id=<?= (int) $product['id'] ?>">View variants</a>
-            </div>
-            <dl class="pim-detail">
-                <?php foreach (['handle' => 'Handle', 'description' => 'Description', 'meta_title' => 'SEO title', 'meta_description' => 'SEO description', 'shopify_product_id' => 'Shopify product ID'] as $field => $label): ?>
-                    <dt><?= e($label) ?></dt><dd><?= $missing($product[$field]) ? '<span class="text-secondary">Not provided</span>' : e((string) $product[$field]) ?></dd>
-                <?php endforeach; ?>
-                <dt>Visibility</dt><dd><?= $product['is_active'] ? 'Active' : 'Inactive' ?></dd>
-            </dl>
-            <p class="small text-secondary mb-0">Product editing and stock stay in OrderPilot.</p>
-        </div>
+        <?php require __DIR__ . '/product.php'; ?>
+
+    <?php elseif ($section === 'new-product'): ?>
+        <?php require __DIR__ . '/new-product.php'; ?>
+
+    <?php elseif ($section === 'maker'): ?>
+        <?php require __DIR__ . '/maker.php'; ?>
 
     <?php elseif ($section === 'attributes'): ?>
         <div class="pim-dashboard-grid">
@@ -215,7 +211,7 @@ $missing = static fn ($value): bool => trim((string) $value) === '';
             <span class="pim-metric-icon"><?= icon('file', 24) ?></span>
             <h2 class="h5 mt-3">Cloudflare R2 storage</h2>
             <span class="pim-pill <?= $r2 ? 'good' : 'warn' ?> align-self-start"><?= $r2 ? 'Connected' : 'Not connected' ?></span>
-            <p class="mt-3 mb-2">Uploading files from the PIM is not built yet. Product pictures shown in the PIM come from Shopify.</p>
+            <p class="mt-3 mb-2">Pictures you upload go to R2 when it is connected, otherwise they are saved on this computer. Add them from any product page.</p>
             <a class="btn btn-outline-primary align-self-start mt-3" href="/settings">Storage settings</a>
         </div>
 

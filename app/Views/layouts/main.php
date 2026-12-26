@@ -16,7 +16,7 @@ if (!$isPim) {
 
 $menu = $isPim ? [
     'PIM overview' => [['/pim', 'Dashboard', 'dashboard', true]],
-    'Catalogue'    => [['/pim/catalogue', 'Product catalogue', 'package', false], ['/pim/variants', 'Variants', 'bag', false], ['/pim/attributes', 'Attributes', 'sliders', false], ['/pim/assets', 'Digital assets', 'file', false]],
+    'Catalogue'    => [['/pim/product/new', 'Add product', 'plus', false], ['/pim/make-catalogue', 'Make catalogue', 'file', false], ['/pim/catalogue', 'Product catalogue', 'package', false], ['/pim/variants', 'Variants', 'bag', false], ['/pim/attributes', 'Attributes', 'sliders', false], ['/pim/assets', 'Digital assets', 'file', false]],
     'Marketplaces' => [['/pim/flipkart', 'Flipkart', 'bag', false], ['/pim/amazon', 'Amazon', 'package', false]],
     'Distribution' => [['/pim/channels', 'Channels', 'warehouse', false], ['/pim/sync', 'Product sync', 'refresh', false]],
     'PIM system'   => [['/pim/data-check', 'Data check', 'check', false], ['/pim/logs', 'Activity logs', 'history', false], ['/pim/settings', 'Settings', 'sliders', false]],
@@ -153,7 +153,7 @@ $menu = $isPim ? [
     <script src="<?= asset('vendor/bootstrap/bootstrap.bundle.min.js') ?>"></script>
     <script src="<?= asset('js/ui.js') ?>"></script>
     <script src="<?= asset('js/motion.js') ?>"></script>
-    <?php if (!$isPim): ?><script src="<?= asset('js/sync.js') ?>"></script><?php endif; ?>
+    <?php if (!$isPim): ?><script src="<?= asset('js/sync.js') ?>"></script><?php else: ?><script src="<?= asset('js/pim.js') ?>"></script><?php endif; ?>
     <script src="<?= asset('js/datepicker.js') ?>"></script>
     <script src="<?= asset('js/filters.js') ?>"></script>
     <script src="<?= asset('js/selection.js') ?>"></script>

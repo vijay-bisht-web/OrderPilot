@@ -1413,6 +1413,23 @@ try {
     HttpClient::$fake = null;
     check('marketplace: shopify picture only from the Shopify file server',
         ShopifyClient::normaliseProduct(['title' => 'x', 'featuredImage' => ['url' => 'https://evil.example/x.png']])['image_url'] === '');
+
+    // Adding products and pictures from the PIM
+    [$newId, $newError] = PimProducts::create($db, 'PIM new item', 'Soft', [['sku' => 'PIM-NEW-1', 'price' => '199', 'stock' => '3'], ['sku' => '', 'price' => '']]);
+    check('pim add: product and variant are created', $newError === '' && (int) scalar('SELECT stock FROM product_variants WHERE sku = ?', ['PIM-NEW-1']) === 3);
+    check('pim add: a duplicate SKU saves nothing', PimProducts::create($db, 'PIM clash', '', [['sku' => 'PIM-NEW-1', 'price' => '1']])[1] !== '' && (int) scalar("SELECT COUNT(*) FROM products WHERE name = 'PIM clash'") === 0);
+    check('pim add: name and price are required', PimProducts::create($db, '', '', [])[1] !== '' && PimProducts::addVariant($db, $newId, ['sku' => 'PIM-NEW-2']) !== '');
+    $picture = tempnam(sys_get_temp_dir(), 'pim');
+    file_put_contents($picture, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+    $imageId = PimImages::add($db, $newId, $picture);
+    $image = PimImages::find($db, $imageId);
+    check('pim images: upload is stored and becomes the main picture', is_file(PimImages::folder() . '/' . $image['file_key']) && scalar('SELECT image_url FROM products WHERE id = ?', [$newId]) === '/pim/image?id=' . $imageId);
+    file_put_contents($picture, '<?php echo 1;');
+    check('pim images: a file that is not a picture is refused', throws(fn () => PimImages::add($db, $newId, $picture), 'JPG'));
+    PimImages::delete($db, $image);
+    check('pim images: remove deletes file and main picture', !is_file(PimImages::folder() . '/' . $image['file_key']) && scalar('SELECT image_url FROM products WHERE id = ?', [$newId]) === null);
+    unlink($picture);
+    @rmdir(PimImages::folder() . '/products/' . $newId);
     check('pim: reading the catalogue does not modify stock', (int) scalar("SELECT stock FROM product_variants WHERE sku = 'PIM-TEST-SKU'") === 9);
 } finally {
     $db->rollBack();

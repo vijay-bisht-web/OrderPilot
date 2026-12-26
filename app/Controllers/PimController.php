@@ -55,7 +55,7 @@ final class PimController
         if (!$product) {
             errorPage(404, 'Product not found', 'Return to the PIM catalogue and select a product.');
         }
-        $this->page('product', ['product' => $product]);
+        $this->page('product', ['product' => $product, 'images' => PimImages::forProduct(getConnection(), $id)]);
     }
 
     public function variants(): void

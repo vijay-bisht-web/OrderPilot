@@ -127,7 +127,7 @@ if (PHP_SAPI !== 'cli') {
         "default-src 'self'",
         "script-src 'self' 'nonce-" . CSP_NONCE . "'" . (turnstileEnabled() ? ' https://challenges.cloudflare.com' : ''),
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob: https://cdn.shopify.com",
+        "img-src 'self' data: blob: https://cdn.shopify.com https://*.r2.cloudflarestorage.com",
         "font-src 'self'",
         "connect-src 'self'",
         'frame-src ' . (turnstileEnabled() ? 'https://challenges.cloudflare.com' : "'none'"),
